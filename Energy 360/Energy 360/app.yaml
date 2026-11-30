@@ -18,3 +18,5 @@ env:
     valueFrom: sql-warehouse
   - name: ENERGY360_AI_ENDPOINT
     valueFrom: model
+  - name: ENERGY360_BILLS_VOLUME_PATH
+    valueFrom: bills-volume
