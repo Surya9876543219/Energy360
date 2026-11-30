@@ -1,6 +1,10 @@
 import os
 import html
 import json
+import io
+import re
+import base64
+import uuid
 from urllib.parse import urlencode
 import pandas as pd
 import numpy as np
@@ -970,6 +974,153 @@ def get_all_contracts():
 @st.cache_data(ttl=180, show_spinner=False)
 def get_property_bills(property_id):
     return data_client().property_bill_data(property_id)
+
+
+def _bill_volume_folder(property_id):
+    root = (os.getenv("ENERGY360_BILLS_VOLUME_PATH") or "/Volumes/energy/energy/energy360_bills").rstrip("/")
+    safe_property = re.sub(r"[^A-Za-z0-9_-]+", "_", str(property_id))
+    return f"{root}/utility_bills/{safe_property}"
+
+
+def _bill_volume_client():
+    from databricks.sdk import WorkspaceClient
+    return WorkspaceClient()
+
+
+def _bill_pdf_extract(pdf_bytes):
+    from pypdf import PdfReader
+    text = " ".join((page.extract_text() or "") for page in PdfReader(io.BytesIO(pdf_bytes)).pages)
+    if not text.strip():
+        raise ValueError("No selectable text found. This appears to be a scanned PDF; OCR is not enabled.")
+    def pick(patterns):
+        for pattern in patterns:
+            m = re.search(pattern, text, re.I)
+            if m:
+                return m.group(1).strip()
+        return ""
+    amt = r"([0-9][0-9,]*(?:\.[0-9]{1,2})?)"
+    dt = r"([0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{1,2}[/-][0-9]{1,2}[/-][0-9]{2,4})"
+    return {
+        "bill_number": pick([r"(?:invoice|bill)\s*(?:number|no\.?|#|id)\s*[:#-]?\s*([A-Z0-9/-]+)"]),
+        "invoice_date": pick([rf"(?:invoice|bill)\s*date\s*[:#-]?\s*{dt}"]),
+        "due_date": pick([rf"(?:payment\s+)?due\s*date\s*[:#-]?\s*{dt}"]),
+        "bill_period_start": pick([rf"(?:service|billing|bill)\s*period\s*(?:from|start)?\s*[:#-]?\s*{dt}"]),
+        "bill_period_end": pick([rf"(?:service|billing|bill)\s*period\s*(?:to|through|end)?\s*[:#-]?\s*{dt}"]),
+        "total_usage_quantity": pick([rf"(?:total\s+)?(?:usage|consumption)\s*(?:quantity|used)?\s*[:#-]?\s*{amt}"]),
+        "usage_unit": pick([r"(?:usage|consumption)\s*(?:unit)?\s*[:#-]?\s*(kwh|mwh|therms?|ccf|gallons?|gal|m3)"]),
+        "subtotal_amount": pick([rf"(?:sub\s*total|subtotal)\s*[:#-]?\s*\$?\s*{amt}"]),
+        "tax_amount": pick([rf"(?:sales\s+)?tax(?:es)?\s*[:#-]?\s*\$?\s*{amt}"]),
+        "total_amount": pick([rf"(?:total\s+amount|amount\s+due|current\s+charges|total\s+due)\s*[:#-]?\s*\$?\s*{amt}"]),
+        "currency_code": "USD" if "$" in text or re.search(r"\bUSD\b", text, re.I) else "",
+    }
+
+
+def _bill_pdf_files(property_id):
+    folder = _bill_volume_folder(property_id)
+    client = _bill_volume_client()
+    client.files.create_directory(directory_path=folder)
+    return [x for x in client.files.list_directory_contents(directory_path=folder)
+            if not getattr(x, "is_directory", False) and str(x.path).lower().endswith(".pdf")]
+
+
+def _render_bill_pdf_manager(property_id):
+    st.markdown("#### Bill PDF Documents")
+    st.caption("Upload PDFs, extract invoice details, review them, and load confirmed records into Utility Bills.")
+    with st.expander("＋ Upload bill PDFs", expanded=True):
+        uploads = st.file_uploader("Choose PDF bills", type=["pdf"], accept_multiple_files=True,
+                                   key=f"bill_pdf_upload_{property_id}")
+        if st.button("Upload and Extract", key=f"bill_pdf_process_{property_id}", type="primary", disabled=not uploads):
+            pending_key = f"bill_pdf_pending_{property_id}"
+            pending = st.session_state.setdefault(pending_key, {})
+            client = _bill_volume_client()
+            folder = _bill_volume_folder(property_id)
+            client.files.create_directory(directory_path=folder)
+            for upload in uploads:
+                try:
+                    raw = upload.getvalue()
+                    if not raw.startswith(b"%PDF"):
+                        raise ValueError("Not a valid PDF file.")
+                    safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", os.path.basename(upload.name))[:150]
+                    target = f"{folder}/{uuid.uuid4().hex[:10]}_{safe_name}"
+                    client.files.upload(file_path=target, contents=io.BytesIO(raw), overwrite=False, use_parallel=False)
+                    fields = _bill_pdf_extract(raw)
+                    pending[target] = {"name": os.path.basename(target), "fields": fields}
+                    st.success(f"Uploaded and extracted: {upload.name}")
+                except Exception as exc:
+                    st.error(f"{upload.name}: {exc}")
+            st.session_state[pending_key] = pending
+
+    pending_key = f"bill_pdf_pending_{property_id}"
+    for path, doc in list(st.session_state.get(pending_key, {}).items()):
+        with st.expander(f"Review extracted details: {doc['name']}", expanded=True):
+            f = doc["fields"]
+            accounts = get_crud_choices("bills", "utility_account_id", property_id)
+            vendors = get_crud_choices("bills", "vendor_id", property_id)
+            with st.form(f"bill_pdf_review_{property_id}_{uuid.uuid5(uuid.NAMESPACE_URL, path).hex[:12]}"):
+                bill_no = st.text_input("Bill / Invoice Number", value=f.get("bill_number", ""))
+                account = st.selectbox("Utility Account", [("", "Select account")] + accounts, format_func=lambda x: x[1])
+                vendor = st.selectbox("Vendor", [("", "Select vendor")] + vendors, format_func=lambda x: x[1])
+                invoice_date = st.text_input("Invoice Date (YYYY-MM-DD)", value=f.get("invoice_date", ""))
+                due_date = st.text_input("Due Date (YYYY-MM-DD)", value=f.get("due_date", ""))
+                period_start = st.text_input("Bill Period Start", value=f.get("bill_period_start", ""))
+                period_end = st.text_input("Bill Period End", value=f.get("bill_period_end", ""))
+                usage = st.text_input("Usage Quantity", value=f.get("total_usage_quantity", ""))
+                unit = st.text_input("Usage Unit", value=f.get("usage_unit", ""))
+                subtotal = st.text_input("Subtotal", value=f.get("subtotal_amount", ""))
+                tax = st.text_input("Tax", value=f.get("tax_amount", ""))
+                total = st.text_input("Total Amount", value=f.get("total_amount", ""))
+                currency = st.text_input("Currency Code", value=f.get("currency_code", "USD"))
+                confirmed = st.form_submit_button("Confirm and Load Bill", type="primary")
+            if confirmed:
+                if not bill_no.strip() or not account[0] or not vendor[0]:
+                    st.error("Bill number, utility account and vendor are required.")
+                else:
+                    values = {
+                        "property_id": property_id, "bill_number": bill_no.strip(),
+                        "utility_account_id": account[0], "vendor_id": vendor[0],
+                        "invoice_date": invoice_date.strip() or None, "due_date": due_date.strip() or None,
+                        "bill_period_start": period_start.strip() or None, "bill_period_end": period_end.strip() or None,
+                        "total_usage_quantity": usage.replace(",", "").strip() or None,
+                        "usage_unit": unit.strip() or None, "subtotal_amount": subtotal.replace(",", "").strip() or None,
+                        "tax_amount": tax.replace(",", "").strip() or None, "total_amount": total.replace(",", "").strip() or None,
+                        "currency_code": currency.strip() or "USD", "bill_status": "Received",
+                        "payment_status": "Unpaid", "source_file_path": path,
+                    }
+                    try:
+                        save_crud_record("bills", values)
+                        st.session_state[pending_key].pop(path, None)
+                        clear_property_crud_cache()
+                        st.success("Bill saved to Utility Bills.")
+                        st.rerun()
+                    except Exception as exc:
+                        st.error(f"Bill was not saved: {exc}")
+
+    st.markdown("**PDF files in this property's folder**")
+    try:
+        files = _bill_pdf_files(property_id)
+        if not files:
+            st.info("No bill PDFs uploaded for this property yet.")
+            return
+        paths = [x.path for x in files]
+        labels = {x.path: os.path.basename(x.path) for x in files}
+        selected = st.selectbox("Select a bill PDF", paths, format_func=lambda p: labels[p],
+                                key=f"bill_pdf_select_{property_id}")
+        if st.button("Show PDF", key=f"bill_pdf_show_{property_id}"):
+            st.session_state[f"bill_pdf_active_{property_id}"] = selected
+        active = st.session_state.get(f"bill_pdf_active_{property_id}")
+        if active in paths:
+            response = _bill_volume_client().files.download(file_path=active)
+            stream = response.contents
+            raw = stream.read() if hasattr(stream, "read") else bytes(stream)
+            encoded = base64.b64encode(raw).decode("ascii")
+            st.components.v1.html(
+                f'<iframe src="data:application/pdf;base64,{encoded}" width="100%" height="720" '
+                'style="border:1px solid #D5DEE8;border-radius:8px;" type="application/pdf"></iframe>',
+                height=740, scrolling=True)
+            st.download_button("Download PDF", raw, file_name=labels[active], mime="application/pdf",
+                               key=f"bill_pdf_download_{property_id}")
+    except Exception as exc:
+        st.error(f"Bill PDF folder unavailable: {exc}")
 
 @st.cache_data(ttl=180, show_spinner=False)
 def get_property_procurement(property_id):
@@ -3230,6 +3381,8 @@ def render_property_energy_management():
     elif active_section == "Property Contracts":
         render_crud_entity("property_contracts", "Property Contracts", selected_id)
     elif active_section == "Bills":
+        _render_bill_pdf_manager(selected_id)
+        st.divider()
         render_crud_entity("bills", "Utility Bills", selected_id)
         render_crud_entity("bill_lines", "Bill Line Items", selected_id)
     elif active_section == "Procurement":
