@@ -977,7 +977,7 @@ def get_property_bills(property_id):
 
 
 def _bill_volume_folder(property_id):
-    root = (os.getenv("ENERGY360_BILLS_VOLUME_PATH") or "/Volumes/energy/energy/energy360_bills").rstrip("/")
+    root = (os.getenv("ENERGY360_BILLS_VOLUME_PATH") or "/Volumes/energy/energy/energy360data").rstrip("/")
     safe_property = re.sub(r"[^A-Za-z0-9_-]+", "_", str(property_id))
     return f"{root}/utility_bills/{safe_property}"
 
