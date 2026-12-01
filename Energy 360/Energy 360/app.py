@@ -1538,14 +1538,14 @@ def render_crud_entity(entity, title, property_id):
 
         st.markdown("""
         <style>
-          .bill-grid-header { background:#F1F5F9; border:1px solid #D5DFE9; padding:11px 9px; min-height:42px; box-sizing:border-box; color:#17324D; font-size:12px; font-weight:750; white-space:nowrap; }
+          .bill-grid-header { background:#F1F5F9; border-top:1px solid #D5DFE9; border-bottom:1px solid #D5DFE9; border-left:1px solid #D5DFE9; padding:11px 9px; min-height:42px; box-sizing:border-box; color:#17324D; font-size:12px; font-weight:750; white-space:nowrap; }
           .bill-grid-cell { background:#FFFFFF; border-left:1px solid #DCE4EC; border-bottom:1px solid #DCE4EC; padding:10px 9px; min-height:43px; box-sizing:border-box; color:#17324D; font-size:12px; display:flex; align-items:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-          .bill-grid-actions button { min-height:32px!important; padding:0.25rem 0.35rem!important; font-size:11px!important; white-space:nowrap!important; }
+          .bill-grid-header:last-child { border-right:1px solid #D5DFE9; }\n          .bill-grid-actions button { min-height:32px!important; padding:0.25rem 0.35rem!important; font-size:11px!important; white-space:nowrap!important; }
           .bill-grid-actions [data-testid="stPopover"] > button { min-height:32px!important; padding:0.25rem 0.35rem!important; font-size:11px!important; }
         </style>
         """, unsafe_allow_html=True)
 
-        header_cols = st.columns(column_weights, gap="small")
+        header_cols = st.columns(column_weights, gap=0)
         header_labels = ["Bill"] + [label for _, label in present_columns] + ["Actions"]
         for idx, label in enumerate(header_labels):
             with header_cols[idx]:
@@ -1568,7 +1568,7 @@ def render_crud_entity(entity, title, property_id):
         for _, bill_row in page_rows.iterrows():
             record_id = str(bill_row[key_col])
             bill_no = str(bill_row.get("bill_number", record_id))
-            row_cols = st.columns(column_weights, gap="small")
+            row_cols = st.columns(column_weights, gap=0)
 
             with row_cols[0]:
                 with st.popover(record_id, use_container_width=True):
@@ -1590,7 +1590,7 @@ def render_crud_entity(entity, title, property_id):
                     st.markdown(f'<div class="bill-grid-cell">{html.escape(display)}</div>', unsafe_allow_html=True)
 
             with row_cols[-1]:
-                action_cols = st.columns(3, gap="small")
+                action_cols = st.columns(3, gap=0)
                 linked_pdf = bill_pdf_paths.get(record_id, "")
                 with action_cols[0]:
                     if st.button("PDF", key=f"crud_view_bill_pdf_{property_id}_{record_id}", help="View original bill PDF", disabled=not bool(linked_pdf), use_container_width=True):
