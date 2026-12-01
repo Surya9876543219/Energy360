@@ -1621,6 +1621,85 @@ def render_crud_entity(entity, title, property_id):
                         st.session_state[active_delete_key] = record_id
                         st.session_state.pop(active_edit_key, None)
                         st.rerun()
+            # Render the selected action panel directly beneath this bill row.
+            if str(st.session_state.get(active_edit_key, "")) == record_id:
+                with st.container(border=True):
+                    st.markdown(f"**Edit Bill — {html.escape(bill_no)}**")
+                    with st.form(f"crud_edit_{entity}_{property_id}_{record_id}_inline"):
+                        values = {}
+                        for col in editable:
+                            name, dtype = col["name"], col["type"]
+                            label = name.replace("_", " ").title()
+                            current_value = bill_row.get(name)
+                            if name in rels:
+                                options = get_crud_choices(entity, name, property_id)
+                                option_ids = [x[0] for x in options]
+                                current_id = str(current_value) if pd.notna(current_value) else ""
+                                if current_id and current_id not in option_ids:
+                                    options = [(current_id, current_id)] + options
+                                options = [("", "— None —")] + options
+                                idx = next((i for i, x in enumerate(options) if x[0] == current_id), 0)
+                                chosen = st.selectbox(label, options, index=idx, format_func=lambda x: x[1], key=f"crud_edit_{entity}_{name}_{record_id}_inline")
+                                values[name] = chosen[0] or None
+                            elif dtype == "boolean":
+                                values[name] = st.checkbox(label, value=bool(current_value) if pd.notna(current_value) else False, key=f"crud_edit_{entity}_{name}_{record_id}_inline")
+                            else:
+                                default = "" if pd.isna(current_value) else str(current_value)
+                                values[name] = st.text_input(label, value=default, key=f"crud_edit_{entity}_{name}_{record_id}_inline")
+                        save_col, cancel_col = st.columns(2)
+                        with save_col:
+                            submitted = st.form_submit_button("Save Changes", type="primary", use_container_width=True)
+                        with cancel_col:
+                            cancel = st.form_submit_button("Cancel", use_container_width=True)
+                        if submitted:
+                            try:
+                                save_crud_record(entity, values, record_id)
+                                st.session_state.pop(active_edit_key, None)
+                                clear_property_crud_cache()
+                                st.success("Bill updated.")
+                                st.rerun()
+                            except DataAccessError as exc:
+                                st.error(f"Update blocked: {exc}")
+                        elif cancel:
+                            st.session_state.pop(active_edit_key, None)
+                            st.rerun()
+
+            if str(st.session_state.get(active_delete_key, "")) == record_id:
+                with st.container(border=True):
+                    st.warning(f"Delete bill {bill_no}? This cannot be undone.")
+                    confirm_col, cancel_col = st.columns(2)
+                    with confirm_col:
+                        if st.button("Confirm Delete", key=f"crud_confirm_delete_{entity}_{record_id}_inline", type="primary", use_container_width=True):
+                            try:
+                                delete_crud_record(entity, record_id)
+                                st.session_state.pop(active_delete_key, None)
+                                clear_property_crud_cache()
+                                st.success("Bill deleted.")
+                                st.rerun()
+                            except DataAccessError as exc:
+                                st.error(f"Deletion blocked: {exc}")
+                    with cancel_col:
+                        if st.button("Cancel", key=f"crud_cancel_delete_{entity}_{record_id}_inline", use_container_width=True):
+                            st.session_state.pop(active_delete_key, None)
+                            st.rerun()
+
+            active_pdf_path = st.session_state.get(f"crud_active_bill_pdf_{property_id}")
+            if active_pdf_path and active_pdf_path == bill_pdf_paths.get(record_id, ""):
+                with st.container(border=True):
+                    st.markdown(f"**Original Bill PDF — {html.escape(bill_no)}**")
+                    try:
+                        pdf_response = _bill_volume_client().files.download(file_path=active_pdf_path)
+                        pdf_stream = pdf_response.contents
+                        pdf_bytes = pdf_stream.read() if hasattr(pdf_stream, "read") else bytes(pdf_stream)
+                        pdf_encoded = base64.b64encode(pdf_bytes).decode("ascii")
+                        st.components.v1.html(
+                            f'<iframe src="data:application/pdf;base64,{pdf_encoded}" width="100%" height="680" style="border:1px solid #D5DEE8;border-radius:8px;" type="application/pdf"></iframe>',
+                            height=700, scrolling=True,
+                        )
+                        st.download_button("Download Original Bill PDF", pdf_bytes, file_name=os.path.basename(active_pdf_path), mime="application/pdf", key=f"crud_download_bill_pdf_{property_id}_{record_id}_inline")
+                    except Exception as exc:
+                        st.error(f"Unable to open linked bill PDF: {exc}")
+
 
         pager_cols = st.columns([1, 2, 1])
         with pager_cols[0]:
@@ -1692,7 +1771,7 @@ def render_crud_entity(entity, title, property_id):
                         st.session_state.pop(active_edit_key, None)
 
 
-    if has_pdf_action:
+    if has_pdf_action and entity != "bills":
         active_pdf_path = st.session_state.get(f"crud_active_bill_pdf_{property_id}")
         if active_pdf_path:
             st.markdown("**Original Bill PDF**")
@@ -1712,7 +1791,7 @@ def render_crud_entity(entity, title, property_id):
     active_edit = st.session_state.get(active_edit_key)
     active_delete = st.session_state.get(active_delete_key)
     active_id = active_edit or active_delete
-    if active_id:
+    if active_id and entity != "bills":
         matching = rows[rows[key_col].astype(str) == str(active_id)]
         if matching.empty:
             st.session_state.pop(active_edit_key, None)
