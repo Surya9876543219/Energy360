@@ -5,6 +5,7 @@ import io
 import re
 import base64
 import uuid
+import hashlib
 from urllib.parse import urlencode
 import pandas as pd
 import numpy as np
@@ -1072,6 +1073,54 @@ def _match_bill_account_meter(property_id, fields):
     return match
 
 
+def _bill_duplicate_reason(property_id, pdf_bytes=None, fields=None, matches=None, exclude_path=None, pending=None):
+    """Detect an already uploaded PDF or an already loaded invoice for this property/account."""
+    fields = fields or {}
+    matches = matches or {}
+    invoice_no = (fields.get("bill_number") or "").strip()
+    account_id = (matches.get("account_id") or "").strip()
+    q = data_client().qschema
+    def lit(value):
+        return "'" + str(value).replace("'", "''") + "'"
+
+    # Business-key duplicate: same invoice number for the same property and utility account.
+    if invoice_no and account_id:
+        existing = data_client().query(f"""
+            SELECT bill_number, utility_account_id
+            FROM {q}.fact_energy_bill
+            WHERE property_id={lit(property_id)}
+              AND utility_account_id={lit(account_id)}
+              AND lower(trim(bill_number))=lower(trim({lit(invoice_no)}))
+            LIMIT 1
+        """)
+        if not existing.empty:
+            return f"Duplicate bill detected: invoice {invoice_no} is already loaded for this utility account."
+
+    # Detect duplicate bills waiting for user confirmation in this session.
+    for item in (pending or {}).values():
+        pf = item.get("fields", {})
+        pm = item.get("matches", {})
+        if invoice_no and account_id and (pf.get("bill_number") or "").strip().lower() == invoice_no.lower() and (pm.get("account_id") or "").strip() == account_id:
+            return f"Duplicate bill detected: invoice {invoice_no} is already waiting for confirmation."
+
+    # Exact-file duplicate: compare SHA-256 against PDFs already stored in this property's folder.
+    if pdf_bytes:
+        incoming_hash = hashlib.sha256(pdf_bytes).hexdigest()
+        try:
+            for existing_file in _bill_pdf_files(property_id):
+                if exclude_path and existing_file.path == exclude_path:
+                    continue
+                response = _bill_volume_client().files.download(file_path=existing_file.path)
+                stream = response.contents
+                existing_bytes = stream.read() if hasattr(stream, "read") else bytes(stream)
+                if hashlib.sha256(existing_bytes).hexdigest() == incoming_hash:
+                    return f"Duplicate PDF detected: {os.path.basename(existing_file.path)} has already been uploaded."
+        except Exception as exc:
+            # Fail closed rather than silently allow duplicates if the duplicate scan cannot complete.
+            raise RuntimeError(f"Could not verify whether this PDF already exists: {exc}") from exc
+    return ""
+
+
 def _render_bill_pdf_manager(property_id):
     st.markdown("#### Bill PDF Documents")
     st.caption("Upload PDFs, automatically match utility accounts, vendors and meters, review extracted values, and load confirmed bills.")
@@ -1090,10 +1139,16 @@ def _render_bill_pdf_manager(property_id):
                     if not raw.startswith(b"%PDF"):
                         raise ValueError("Not a valid PDF file.")
                     safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", os.path.basename(upload.name))[:150]
-                    target = f"{folder}/{uuid.uuid4().hex[:10]}_{safe_name}"
-                    client.files.upload(file_path=target, contents=io.BytesIO(raw), overwrite=False, use_parallel=False)
                     fields = _bill_pdf_extract(raw)
                     matches = _match_bill_account_meter(property_id, fields)
+                    duplicate_message = _bill_duplicate_reason(
+                        property_id, pdf_bytes=raw, fields=fields, matches=matches, pending=pending
+                    )
+                    if duplicate_message:
+                        st.error(f"{upload.name}: {duplicate_message}")
+                        continue
+                    target = f"{folder}/{uuid.uuid4().hex[:10]}_{safe_name}"
+                    client.files.upload(file_path=target, contents=io.BytesIO(raw), overwrite=False, use_parallel=False)
                     pending[target] = {"name": os.path.basename(target), "fields": fields, "matches": matches}
                     st.success(f"Uploaded and scanned: {upload.name}")
                 except Exception as exc:
@@ -1161,6 +1216,21 @@ def _render_bill_pdf_manager(property_id):
                 confirmed = st.form_submit_button("Confirm and Load Bill", type="primary")
 
             if confirmed:
+                duplicate_fields = dict(f)
+                duplicate_fields["bill_number"] = bill_no.strip()
+                duplicate_matches = dict(matches)
+                duplicate_matches["account_id"] = account[0]
+                try:
+                    duplicate_message = _bill_duplicate_reason(
+                        property_id, fields=duplicate_fields, matches=duplicate_matches,
+                        exclude_path=path, pending={}
+                    )
+                except Exception as duplicate_check_error:
+                    st.error(f"Could not verify duplicate status. Bill was not saved: {duplicate_check_error}")
+                    continue
+                if duplicate_message:
+                    st.error(duplicate_message)
+                    continue
                 if not bill_no.strip() or not account[0] or not selected_vendor_id:
                     st.error("Bill number, utility account and its linked vendor are required.")
                 else:
