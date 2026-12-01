@@ -1629,7 +1629,7 @@ def render_crud_entity(entity, title, property_id):
                     st.session_state.pop(active_edit_key, None)
     else:
         with st.container(key=grid_key):
-        header = st.columns([1] * len(visible) + ([0.42, 0.32, 0.32] if has_pdf_action else [0.32, 0.32]), gap=0)
+            header = st.columns([1] * len(visible) + ([0.42, 0.32, 0.32] if has_pdf_action else [0.32, 0.32]), gap=0)
             for idx, col_name in enumerate(visible):
                 label = " ".join(part[:1].upper() + part[1:] for part in col_name.replace("_", " ").split())
                 with header[idx]:
