@@ -1257,7 +1257,7 @@ def _render_bill_pdf_manager(property_id):
                         }
                         # Store the PDF path in the actual source-document column defined by this workspace's table.
                         bill_schema_names = {col["name"] for col in get_crud_columns("bills")}
-                        source_column = next((name for name in ("source_file_path", "source_document_path", "source_document", "document_path", "pdf_file_path") if name in bill_schema_names), None)
+                        source_column = next((name for name in ("source_document_uri", "source_file_path", "source_document_path", "source_document", "document_path", "pdf_file_path") if name in bill_schema_names), None)
                         if source_column:
                             bill_values[source_column] = path
                         bill_id = save_crud_record("bills", bill_values)
@@ -1399,7 +1399,7 @@ def render_crud_entity(entity, title, property_id):
     has_pdf_action = entity in ("bills", "bill_lines")
     action_count = 3 if has_pdf_action else 2
     bill_columns = get_crud_columns("bills") if has_pdf_action else []
-    source_path_candidates = ("source_file_path", "source_document_path", "source_document", "document_path", "pdf_file_path")
+    source_path_candidates = ("source_document_uri", "source_file_path", "source_document_path", "source_document", "document_path", "pdf_file_path")
     source_path_column = next((name for name in source_path_candidates
                                if any(col["name"] == name for col in bill_columns)), None)
     try:
