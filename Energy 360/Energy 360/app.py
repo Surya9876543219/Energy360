@@ -1001,6 +1001,8 @@ def _bill_pdf_extract(pdf_bytes):
     amt = r"([0-9][0-9,]*(?:\.[0-9]{1,2})?)"
     dt = r"([0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{1,2}[/-][0-9]{1,2}[/-][0-9]{2,4})"
     return {
+        "account_number": pick([r"(?:utility\\s+)?account\\s*(?:number|no\\.?|#|id)?\\s*[:#-]?\\s*([A-Z0-9-]+)"]),
+        "meter_number": pick([r"meter\\s*(?:number|no\\.?|#|id)?\\s*[:#-]?\\s*([A-Z0-9-]+)"]),
         "bill_number": pick([r"(?:invoice|bill)\s*(?:number|no\.?|#|id)\s*[:#-]?\s*([A-Z0-9/-]+)"]),
         "invoice_date": pick([rf"(?:invoice|bill)\s*date\s*[:#-]?\s*{dt}"]),
         "due_date": pick([rf"(?:payment\s+)?due\s*date\s*[:#-]?\s*{dt}"]),
@@ -1021,6 +1023,53 @@ def _bill_pdf_files(property_id):
     client.files.create_directory(directory_path=folder)
     return [x for x in client.files.list_directory_contents(directory_path=folder)
             if not getattr(x, "is_directory", False) and str(x.path).lower().endswith(".pdf")]
+
+
+def _match_bill_account_meter(property_id, fields):
+    client = data_client()
+    q = client.qschema
+    def lit(v):
+        return "'" + str(v).replace("'", "''") + "'"
+    match = {"account_id":"","account_number":"","vendor_id":"","vendor_name":"",
+             "commodity_id":"","meter_id":"","meter_number":""}
+    account_no=(fields.get("account_number") or "").strip()
+    meter_no=(fields.get("meter_number") or "").strip()
+    if account_no:
+        df=client.query(f"""SELECT a.utility_account_id,a.account_number,a.utility_vendor_id,
+            v.vendor_name,a.commodity_id FROM {q}.dim_utility_account a
+            LEFT JOIN {q}.dim_vendor v ON a.utility_vendor_id=v.vendor_id
+            WHERE a.property_id={lit(property_id)} AND lower(a.account_number)=lower({lit(account_no)}) LIMIT 2""")
+        if len(df)==1:
+            x=df.iloc[0]
+            match.update({"account_id":str(x.utility_account_id),"account_number":str(x.account_number),
+                "vendor_id":str(x.utility_vendor_id),"vendor_name":str(x.vendor_name) if pd.notna(x.vendor_name) else "",
+                "commodity_id":str(x.commodity_id)})
+    if meter_no:
+        df=client.query(f"""SELECT meter_id,meter_number,utility_account_id,commodity_id
+            FROM {q}.dim_meter WHERE property_id={lit(property_id)}
+            AND lower(meter_number)=lower({lit(meter_no)}) LIMIT 2""")
+        if len(df)==1:
+            x=df.iloc[0]
+            match.update({"meter_id":str(x.meter_id),"meter_number":str(x.meter_number)})
+            if not match["account_id"] and pd.notna(x.utility_account_id):
+                match["account_id"]=str(x.utility_account_id)
+    if match["account_id"] and not match["vendor_id"]:
+        df=client.query(f"""SELECT a.account_number,a.utility_vendor_id,v.vendor_name,a.commodity_id
+            FROM {q}.dim_utility_account a LEFT JOIN {q}.dim_vendor v
+            ON a.utility_vendor_id=v.vendor_id WHERE a.utility_account_id={lit(match['account_id'])}
+            AND a.property_id={lit(property_id)} LIMIT 1""")
+        if len(df)==1:
+            x=df.iloc[0]
+            match.update({"account_number":str(x.account_number),"vendor_id":str(x.utility_vendor_id),
+                "vendor_name":str(x.vendor_name) if pd.notna(x.vendor_name) else "",
+                "commodity_id":str(x.commodity_id)})
+    if match["account_id"] and not match["meter_id"]:
+        df=client.query(f"""SELECT meter_id,meter_number FROM {q}.dim_meter
+            WHERE property_id={lit(property_id)} AND utility_account_id={lit(match['account_id'])}
+            ORDER BY meter_number LIMIT 2""")
+        if len(df)==1:
+            match.update({"meter_id":str(df.iloc[0].meter_id),"meter_number":str(df.iloc[0].meter_number)})
+    return match
 
 
 def _render_bill_pdf_manager(property_id):
@@ -1044,7 +1093,8 @@ def _render_bill_pdf_manager(property_id):
                     target = f"{folder}/{uuid.uuid4().hex[:10]}_{safe_name}"
                     client.files.upload(file_path=target, contents=io.BytesIO(raw), overwrite=False, use_parallel=False)
                     fields = _bill_pdf_extract(raw)
-                    pending[target] = {"name": os.path.basename(target), "fields": fields}
+                    matches = _match_bill_account_meter(property_id, fields)
+                    pending[target] = {"name": os.path.basename(target), "fields": fields, "matches": matches}
                     st.success(f"Uploaded and extracted: {upload.name}")
                 except Exception as exc:
                     st.error(f"{upload.name}: {exc}")
