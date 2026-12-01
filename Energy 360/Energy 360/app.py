@@ -1381,6 +1381,27 @@ def render_crud_entity(entity, title, property_id):
     # Render each record and its actions in one shared row layout.
     # This keeps Edit/Delete inside the same visual row instead of a detached rail.
     visible = list(rows.columns)
+    bill_pdf_paths = {}
+    if entity == "bill_lines" and "energy_bill_id" in rows.columns:
+        try:
+            bill_ids = [str(x) for x in rows["energy_bill_id"].dropna().unique()]
+            if bill_ids:
+                safe_ids = ", ".join("'" + x.replace("'", "''") + "'" for x in bill_ids)
+                bill_docs = client.query(f"""
+                    SELECT energy_bill_id, source_file_path
+                    FROM {client.qschema}.fact_energy_bill
+                    WHERE energy_bill_id IN ({safe_ids})
+                """)
+                if not bill_docs.empty:
+                    bill_pdf_paths = {
+                        str(row["energy_bill_id"]): str(row["source_file_path"])
+                        for _, row in bill_docs.iterrows()
+                        if pd.notna(row.get("source_file_path")) and str(row.get("source_file_path")).strip()
+                    }
+        except Exception as exc:
+            st.warning(f"Unable to load linked bill documents: {exc}")
+    has_pdf_action = entity == "bill_lines"
+    action_count = 3 if has_pdf_action else 2
     grid_key = f"crud-inline-grid-{entity}-{property_id}"
     active_edit_key = f"crud_active_edit_{entity}_{property_id}"
     active_delete_key = f"crud_active_delete_{entity}_{property_id}"
@@ -1414,7 +1435,7 @@ def render_crud_entity(entity, title, property_id):
         max-width:{data_width}px !important;
         padding:0 !important; margin:0 !important;
       }}
-      .st-key-{grid_key} [data-testid="column"]:nth-last-child(-n+2) {{
+      .st-key-{grid_key} [data-testid="column"]:nth-last-child(-n+{action_count}) {{
         flex:0 0 {action_width}px !important;
         width:{action_width}px !important;
         min-width:{action_width}px !important;
@@ -1453,7 +1474,7 @@ def render_crud_entity(entity, title, property_id):
     """, unsafe_allow_html=True)
 
     with st.container(key=grid_key):
-        header = st.columns([1] * len(visible) + [0.32, 0.32], gap=0)
+        header = st.columns([1] * len(visible) + ([0.42, 0.32, 0.32] if has_pdf_action else [0.32, 0.32]), gap=0)
         for idx, col_name in enumerate(visible):
             label = " ".join(part[:1].upper() + part[1:] for part in col_name.replace("_", " ").split())
             with header[idx]:
@@ -1461,6 +1482,9 @@ def render_crud_entity(entity, title, property_id):
                     f'<div class="crud-inline-header" title="{html.escape(label, quote=True)}">{html.escape(label)}</div>',
                     unsafe_allow_html=True,
                 )
+        if has_pdf_action:
+            with header[-3]:
+                st.markdown('<div class="crud-inline-header">Bill PDF</div>', unsafe_allow_html=True)
         with header[-2]:
             st.markdown('<div class="crud-inline-header">Edit</div>', unsafe_allow_html=True)
         with header[-1]:
@@ -1468,7 +1492,7 @@ def render_crud_entity(entity, title, property_id):
 
         for _, record in rows.iterrows():
             record_id = str(record[key_col])
-            cells = st.columns([1] * len(visible) + [0.32, 0.32], gap=0)
+            cells = st.columns([1] * len(visible) + ([0.42, 0.32, 0.32] if has_pdf_action else [0.32, 0.32]), gap=0)
             for idx, col_name in enumerate(visible):
                 raw_value = record.get(col_name)
                 if pd.isna(raw_value):
@@ -1482,6 +1506,14 @@ def render_crud_entity(entity, title, property_id):
                         f'<div class="crud-inline-cell" title="{html.escape(display_value, quote=True)}">{html.escape(display_value)}</div>',
                         unsafe_allow_html=True,
                     )
+            if has_pdf_action:
+                with cells[-3]:
+                    linked_pdf = bill_pdf_paths.get(str(record.get("energy_bill_id", "")), "")
+                    if linked_pdf:
+                        if st.button("📄", key=f"crud_view_bill_pdf_{property_id}_{record_id}", help="View original bill PDF", use_container_width=True):
+                            st.session_state[f"crud_active_bill_pdf_{property_id}"] = linked_pdf
+                    else:
+                        st.markdown('<div class="crud-inline-cell" title="No PDF linked">—</div>', unsafe_allow_html=True)
             with cells[-2]:
                 if st.button(
                     "✏️", key=f"crud_edit_row_{entity}_{property_id}_{record_id}",
@@ -1496,6 +1528,23 @@ def render_crud_entity(entity, title, property_id):
                 ):
                     st.session_state[active_delete_key] = record_id
                     st.session_state.pop(active_edit_key, None)
+
+    if has_pdf_action:
+        active_pdf_path = st.session_state.get(f"crud_active_bill_pdf_{property_id}")
+        if active_pdf_path:
+            st.markdown("**Original Bill PDF**")
+            try:
+                pdf_response = _bill_volume_client().files.download(file_path=active_pdf_path)
+                pdf_stream = pdf_response.contents
+                pdf_bytes = pdf_stream.read() if hasattr(pdf_stream, "read") else bytes(pdf_stream)
+                pdf_encoded = base64.b64encode(pdf_bytes).decode("ascii")
+                st.components.v1.html(
+                    f'<iframe src="data:application/pdf;base64,{pdf_encoded}" width="100%" height="680" style="border:1px solid #D5DEE8;border-radius:8px;" type="application/pdf"></iframe>',
+                    height=700, scrolling=True,
+                )
+                st.download_button("Download Original Bill PDF", pdf_bytes, file_name=os.path.basename(active_pdf_path), mime="application/pdf", key=f"crud_download_bill_pdf_{property_id}")
+            except Exception as exc:
+                st.error(f"Unable to open linked bill PDF: {exc}")
 
     active_edit = st.session_state.get(active_edit_key)
     active_delete = st.session_state.get(active_delete_key)
