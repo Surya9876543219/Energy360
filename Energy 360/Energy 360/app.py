@@ -1074,7 +1074,7 @@ def _match_bill_account_meter(property_id, fields):
 
 def _render_bill_pdf_manager(property_id):
     st.markdown("#### Bill PDF Documents")
-    st.caption("Upload PDFs, extract invoice details, review them, and load confirmed records into Utility Bills.")
+    st.caption("Upload PDFs, automatically match utility accounts, vendors and meters, review extracted values, and load confirmed bills.")
     with st.expander("＋ Upload bill PDFs", expanded=True):
         uploads = st.file_uploader("Choose PDF bills", type=["pdf"], accept_multiple_files=True,
                                    key=f"bill_pdf_upload_{property_id}")
@@ -1095,7 +1095,7 @@ def _render_bill_pdf_manager(property_id):
                     fields = _bill_pdf_extract(raw)
                     matches = _match_bill_account_meter(property_id, fields)
                     pending[target] = {"name": os.path.basename(target), "fields": fields, "matches": matches}
-                    st.success(f"Uploaded and extracted: {upload.name}")
+                    st.success(f"Uploaded and scanned: {upload.name}")
                 except Exception as exc:
                     st.error(f"{upload.name}: {exc}")
             st.session_state[pending_key] = pending
@@ -1104,12 +1104,50 @@ def _render_bill_pdf_manager(property_id):
     for path, doc in list(st.session_state.get(pending_key, {}).items()):
         with st.expander(f"Review extracted details: {doc['name']}", expanded=True):
             f = doc["fields"]
+            matches = doc.get("matches", {})
             accounts = get_crud_choices("bills", "utility_account_id", property_id)
-            vendors = get_crud_choices("bills", "vendor_id", property_id)
+            meters = get_crud_choices("bill_lines", "meter_id", property_id)
+            account_ids = [x[0] for x in accounts]
+            meter_ids = [x[0] for x in meters]
+            matched_account_id = matches.get("account_id", "")
+            matched_meter_id = matches.get("meter_id", "")
+            account_index = account_ids.index(matched_account_id)+1 if matched_account_id in account_ids else 0
+            meter_index = meter_ids.index(matched_meter_id)+1 if matched_meter_id in meter_ids else 0
+
+            # Derive the vendor directly from the selected utility account master.
+            account_vendor_map = {}
+            try:
+                account_df = data_client().query(f"""
+                    SELECT a.utility_account_id,a.utility_vendor_id,v.vendor_name
+                    FROM {data_client().qschema}.dim_utility_account a
+                    LEFT JOIN {data_client().qschema}.dim_vendor v ON a.utility_vendor_id=v.vendor_id
+                    WHERE a.property_id='{str(property_id).replace("'","''")}'
+                """)
+                for _, row in account_df.iterrows():
+                    account_vendor_map[str(row["utility_account_id"])] = (
+                        str(row["utility_vendor_id"]) if pd.notna(row["utility_vendor_id"]) else "",
+                        str(row["vendor_name"]) if pd.notna(row["vendor_name"]) else "Vendor not linked"
+                    )
+            except Exception as exc:
+                st.warning(f"Unable to resolve account/vendor mapping: {exc}")
+
+            if matched_account_id:
+                st.success(f"Automatically matched utility account: {matches.get('account_number','')} · Vendor: {matches.get('vendor_name') or 'Not linked'}")
+            elif f.get("account_number"):
+                st.warning(f"No exact account match for {f['account_number']}. Select the correct account; its vendor will be populated automatically.")
+            if matched_meter_id:
+                st.success(f"Automatically matched meter: {matches.get('meter_number','')}")
+            elif f.get("meter_number"):
+                st.warning(f"No exact meter match for {f['meter_number']}. Select the correct meter below.")
+
             with st.form(f"bill_pdf_review_{property_id}_{uuid.uuid5(uuid.NAMESPACE_URL, path).hex[:12]}"):
                 bill_no = st.text_input("Bill / Invoice Number", value=f.get("bill_number", ""))
-                account = st.selectbox("Utility Account", [("", "Select account")] + accounts, format_func=lambda x: x[1])
-                vendor = st.selectbox("Vendor", [("", "Select vendor")] + vendors, format_func=lambda x: x[1])
+                account = st.selectbox("Utility Account", [("", "Select account")] + accounts,
+                                       index=account_index, format_func=lambda x: x[1])
+                selected_vendor_id, selected_vendor_name = account_vendor_map.get(account[0], ("", "Select an account"))
+                st.text_input("Automatically Matched Vendor", value=selected_vendor_name, disabled=True)
+                meter = st.selectbox("Meter", [("", "Select meter")] + meters,
+                                     index=meter_index, format_func=lambda x: x[1])
                 invoice_date = st.text_input("Invoice Date (YYYY-MM-DD)", value=f.get("invoice_date", ""))
                 due_date = st.text_input("Due Date (YYYY-MM-DD)", value=f.get("due_date", ""))
                 period_start = st.text_input("Bill Period Start", value=f.get("bill_period_start", ""))
@@ -1121,26 +1159,42 @@ def _render_bill_pdf_manager(property_id):
                 total = st.text_input("Total Amount", value=f.get("total_amount", ""))
                 currency = st.text_input("Currency Code", value=f.get("currency_code", "USD"))
                 confirmed = st.form_submit_button("Confirm and Load Bill", type="primary")
+
             if confirmed:
-                if not bill_no.strip() or not account[0] or not vendor[0]:
-                    st.error("Bill number, utility account and vendor are required.")
+                if not bill_no.strip() or not account[0] or not selected_vendor_id:
+                    st.error("Bill number, utility account and its linked vendor are required.")
                 else:
-                    values = {
-                        "property_id": property_id, "bill_number": bill_no.strip(),
-                        "utility_account_id": account[0], "vendor_id": vendor[0],
-                        "invoice_date": invoice_date.strip() or None, "due_date": due_date.strip() or None,
-                        "bill_period_start": period_start.strip() or None, "bill_period_end": period_end.strip() or None,
-                        "total_usage_quantity": usage.replace(",", "").strip() or None,
-                        "usage_unit": unit.strip() or None, "subtotal_amount": subtotal.replace(",", "").strip() or None,
-                        "tax_amount": tax.replace(",", "").strip() or None, "total_amount": total.replace(",", "").strip() or None,
-                        "currency_code": currency.strip() or "USD", "bill_status": "Received",
-                        "payment_status": "Unpaid", "source_file_path": path,
-                    }
                     try:
-                        save_crud_record("bills", values)
+                        bill_values = {
+                            "property_id": property_id, "bill_number": bill_no.strip(),
+                            "utility_account_id": account[0], "vendor_id": selected_vendor_id,
+                            "invoice_date": invoice_date.strip() or None, "due_date": due_date.strip() or None,
+                            "bill_period_start": period_start.strip() or None, "bill_period_end": period_end.strip() or None,
+                            "total_usage_quantity": usage.replace(",", "").strip() or None,
+                            "usage_unit": unit.strip() or None, "subtotal_amount": subtotal.replace(",", "").strip() or None,
+                            "tax_amount": tax.replace(",", "").strip() or None, "total_amount": total.replace(",", "").strip() or None,
+                            "currency_code": currency.strip() or "USD", "bill_status": "Received",
+                            "payment_status": "Unpaid", "source_file_path": path,
+                        }
+                        bill_id = save_crud_record("bills", bill_values)
+                        # Create a bill line to associate the extracted consumption with its matched meter.
+                        if meter[0] and usage.strip():
+                            line_columns = {x["name"] for x in get_crud_columns("bill_lines")}
+                            line_values = {
+                                "energy_bill_id": bill_id, "property_id": property_id,
+                                "meter_id": meter[0], "commodity_id": matches.get("commodity_id") or None,
+                                "usage_quantity": usage.replace(",", "").strip(),
+                                "usage_unit": unit.strip() or None,
+                                "line_amount": total.replace(",", "").strip() or None,
+                                "total_amount": total.replace(",", "").strip() or None,
+                                "description": f"Imported from {os.path.basename(path)}",
+                            }
+                            line_values = {k:v for k,v in line_values.items() if k in line_columns}
+                            if "energy_bill_id" in line_values and "meter_id" in line_values:
+                                save_crud_record("bill_lines", line_values)
                         st.session_state[pending_key].pop(path, None)
                         clear_property_crud_cache()
-                        st.success("Bill saved to Utility Bills.")
+                        st.success("Bill, vendor, utility account and meter details loaded successfully.")
                         st.rerun()
                     except Exception as exc:
                         st.error(f"Bill was not saved: {exc}")
