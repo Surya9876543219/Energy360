@@ -1525,99 +1525,87 @@ def render_crud_entity(entity, title, property_id):
     """, unsafe_allow_html=True)
 
     if entity == "bills":
-        # Expandable HTML table for Utility Bills, matching the requested action-item layout.
+        # Paginated bill table. Bill ID opens a native popup with full bill details.
+        bill_page_key = f"bill_table_page_{property_id}"
+        page_size = 10
+        total_bill_rows = len(rows)
+        total_pages = max(1, (total_bill_rows + page_size - 1) // page_size)
+        current_page = min(max(int(st.session_state.get(bill_page_key, 1)), 1), total_pages)
+        page_rows = rows.iloc[(current_page - 1) * page_size: current_page * page_size]
         bill_columns = [
-            ("bill_number", "Bill Number"),
-            ("due_date", "Due Date"),
-            ("utility_account_id", "Utility Account"),
-            ("vendor_id", "Vendor"),
-            ("total_amount", "Total Amount"),
-            ("payment_status", "Payment Status"),
-            ("bill_status", "Bill Status"),
+            ("due_date", "Due Date"), ("utility_account_id", "Utility Account"),
+            ("vendor_id", "Vendor"), ("total_amount", "Total Amount"),
+            ("payment_status", "Payment Status"), ("bill_status", "Bill Status"),
         ]
         present_columns = [(key, label) for key, label in bill_columns if key in rows.columns]
-        table_parts = [
-            '<div class="energy-bills-table-wrap"><table class="energy-bills-table">',
-            '<thead><tr><th>Bill</th>'
-        ]
+        table_parts = ['<div class="energy-bills-table-wrap"><table class="energy-bills-table"><thead><tr><th>Bill</th>']
         for _, label in present_columns:
             table_parts.append(f'<th>{html.escape(label)}</th>')
-        table_parts.append('<th>Details</th></tr></thead><tbody>')
-        detail_columns = [
-            ("property_id", "Property"),
-            ("contract_id", "Contract"),
-            ("bill_period_start", "Bill Period Start"),
-            ("bill_period_end", "Bill Period End"),
-            ("invoice_date", "Invoice Date"),
-            ("total_usage_quantity", "Total Usage"),
-            ("usage_unit", "Usage Unit"),
-            ("subtotal_amount", "Subtotal Amount"),
-            ("tax_amount", "Tax Amount"),
-            ("currency_code", "Currency Code"),
-            ("amount_paid", "Amount Paid"),
-            ("balance_amount", "Balance Amount"),
-            ("source_document_uri", "Source Document"),
-            ("created_at", "Created At"),
-        ]
-        for row_index, (_, bill_row) in enumerate(rows.iterrows()):
-            bill_id = str(bill_row.get(key_col, ""))
-            bill_no = str(bill_row.get("bill_number", bill_id))
-            safe_bill_no = html.escape(bill_no)
-            table_parts.append('<tr class="energy-bill-main-row">')
-            table_parts.append(f'<td class="energy-bill-number">{safe_bill_no}</td>')
+        table_parts.append('<th>Actions</th></tr></thead><tbody>')
+        for _, bill_row in page_rows.iterrows():
+            record_id = str(bill_row[key_col])
+            table_parts.append('<tr><td class="energy-bill-number">' + html.escape(record_id) + '</td>')
             for key, _ in present_columns:
                 value = bill_row.get(key)
-                display = "—" if pd.isna(value) else (value.strftime("%b %d, %Y") if isinstance(value, (pd.Timestamp,)) else str(value))
+                display = "—" if pd.isna(value) else (value.strftime("%Y-%m-%d") if isinstance(value, pd.Timestamp) else str(value))
                 table_parts.append(f'<td title="{html.escape(display, quote=True)}">{html.escape(display)}</td>')
-            table_parts.append('<td><details class="energy-bill-details"><summary>View details</summary><div class="energy-bill-detail-grid">')
-            for key, label in detail_columns:
-                if key not in rows.columns:
-                    continue
-                value = bill_row.get(key)
-                display = "—" if pd.isna(value) or str(value).strip() == "" else (value.strftime("%b %d, %Y") if isinstance(value, pd.Timestamp) else str(value))
-                table_parts.append(
-                    f'<div class="energy-bill-detail-item"><span>{html.escape(label)}</span><strong>{html.escape(display)}</strong></div>'
-                )
-            linked_pdf = bill_pdf_paths.get(bill_id, "")
-            if linked_pdf:
-                table_parts.append(
-                    f'<div class="energy-bill-detail-item"><span>Original PDF</span><strong>{html.escape(os.path.basename(linked_pdf))}</strong></div>'
-                )
-            else:
-                table_parts.append('<div class="energy-bill-detail-item"><span>Original PDF</span><strong>Not linked</strong></div>')
-            table_parts.append('</div></details></td></tr>')
+            table_parts.append('<td><span class="energy-bill-action-hint">Details · PDF · Edit · Delete</span></td></tr>')
         table_parts.append('</tbody></table></div>')
         st.markdown("""
         <style>
           .energy-bills-table-wrap { width:100%; overflow-x:auto; border:1px solid #D8E1EA; border-radius:8px; background:#fff; }
           .energy-bills-table { width:100%; min-width:980px; border-collapse:collapse; font-size:13px; color:#17324D; }
-          .energy-bills-table th { text-align:left; padding:12px 10px; background:#F1F5F9; border-bottom:1px solid #CBD5E1; white-space:nowrap; font-weight:650; }
+          .energy-bills-table th { text-align:left; padding:12px 10px; background:#F1F5F9; border-bottom:1px solid #CBD5E1; white-space:nowrap; font-weight:700; }
           .energy-bills-table td { padding:12px 10px; border-bottom:1px solid #DCE4EC; vertical-align:middle; white-space:nowrap; }
           .energy-bills-table tbody tr:last-child td { border-bottom:0; }
-          .energy-bills-table .energy-bill-main-row:hover { background:#F6FAFD; }
           .energy-bill-number { font-weight:650; color:#0F3554; }
-          .energy-bill-details summary { cursor:pointer; color:#176A9A; font-weight:600; list-style: disclosure-closed; }
-          .energy-bill-details[open] summary { margin-bottom:12px; list-style:disclosure-open; }
-          .energy-bill-detail-grid { display:grid; grid-template-columns:repeat(4,minmax(150px,1fr)); gap:12px 20px; min-width:680px; padding:12px 14px; background:#F7FAFC; border:1px solid #E0E8EF; border-radius:7px; white-space:normal; }
-          .energy-bill-detail-item { display:flex; flex-direction:column; gap:4px; min-width:0; }
-          .energy-bill-detail-item span { color:#64748B; font-size:11px; text-transform:uppercase; letter-spacing:.03em; }
-          .energy-bill-detail-item strong { color:#17324D; font-size:13px; font-weight:600; overflow-wrap:anywhere; }
-          @media(max-width:900px) { .energy-bill-detail-grid { grid-template-columns:repeat(2,minmax(140px,1fr)); } }
+          .energy-bill-action-hint { color:#64748B; font-size:12px; }
         </style>
         """, unsafe_allow_html=True)
         st.markdown("".join(table_parts), unsafe_allow_html=True)
 
-        # Keep Streamlit-native row actions so Edit/Delete remain functional.
-        st.markdown("**Bill actions**")
-        for _, bill_row in rows.iterrows():
+        # Native controls are rendered per bill so every action is functional.
+        for _, bill_row in page_rows.iterrows():
             record_id = str(bill_row[key_col])
             bill_no = str(bill_row.get("bill_number", record_id))
-            action_cols = st.columns([5, 1, 1, 1])
+            action_cols = st.columns([2.8, 1, 1, 1])
             with action_cols[0]:
-                st.caption(bill_no)
+                with st.popover(f"Bill · {record_id}", use_container_width=True):
+                    st.markdown(f"#### {html.escape(bill_no)}")
+                    detail_columns = [
+                        ("property_id", "Property"), ("utility_account_id", "Utility Account"),
+                        ("vendor_id", "Vendor"), ("contract_id", "Contract"),
+                        ("bill_period_start", "Bill Period Start"), ("bill_period_end", "Bill Period End"),
+                        ("invoice_date", "Invoice Date"), ("due_date", "Due Date"),
+                        ("total_usage_quantity", "Total Usage"), ("usage_unit", "Usage Unit"),
+                        ("subtotal_amount", "Subtotal Amount"), ("tax_amount", "Tax Amount"),
+                        ("total_amount", "Total Amount"), ("currency_code", "Currency"),
+                        ("amount_paid", "Amount Paid"), ("balance_amount", "Balance"),
+                        ("payment_status", "Payment Status"), ("bill_status", "Bill Status"),
+                        ("source_document_uri", "Source Document"), ("created_at", "Created At"),
+                    ]
+                    detail_cols = st.columns(2)
+                    for idx, (field, label) in enumerate(detail_columns):
+                        if field in rows.columns:
+                            value = bill_row.get(field)
+                            shown = "—" if pd.isna(value) or str(value).strip() == "" else str(value)
+                            with detail_cols[idx % 2]:
+                                st.caption(label)
+                                st.write(shown)
+                    linked_pdf = bill_pdf_paths.get(record_id, "")
+                    if linked_pdf:
+                        try:
+                            pdf_response = _bill_volume_client().files.download(file_path=linked_pdf)
+                            pdf_stream = pdf_response.contents
+                            pdf_bytes = pdf_stream.read() if hasattr(pdf_stream, "read") else bytes(pdf_stream)
+                            st.download_button("Download Original PDF", pdf_bytes, file_name=os.path.basename(linked_pdf), mime="application/pdf", key=f"bill_popup_pdf_{property_id}_{record_id}")
+                        except Exception as exc:
+                            st.warning(f"Could not load original PDF: {exc}")
+                    else:
+                        st.info("No original PDF is linked to this bill.")
             with action_cols[1]:
                 linked_pdf = bill_pdf_paths.get(record_id, "")
-                if linked_pdf and st.button("📄 View", key=f"crud_view_bill_pdf_{property_id}_{record_id}", help="View original bill PDF"):
+                if linked_pdf and st.button("📄 PDF", key=f"crud_view_bill_pdf_{property_id}_{record_id}", help="View original bill PDF"):
                     st.session_state[f"crud_active_bill_pdf_{property_id}"] = linked_pdf
             with action_cols[2]:
                 if st.button("✏️ Edit", key=f"crud_edit_row_{entity}_{property_id}_{record_id}"):
@@ -1627,6 +1615,19 @@ def render_crud_entity(entity, title, property_id):
                 if st.button("🗑️ Delete", key=f"crud_delete_row_{entity}_{property_id}_{record_id}"):
                     st.session_state[active_delete_key] = record_id
                     st.session_state.pop(active_edit_key, None)
+
+        pager_cols = st.columns([1, 2, 1])
+        with pager_cols[0]:
+            if st.button("← Previous", disabled=current_page <= 1, key=f"bill_prev_{property_id}"):
+                st.session_state[bill_page_key] = current_page - 1
+                st.rerun()
+        with pager_cols[1]:
+            st.markdown(f"<div style='text-align:center;padding:.45rem 0;color:#526A80'>Page <b>{current_page}</b> of <b>{total_pages}</b> · {total_bill_rows} bills</div>", unsafe_allow_html=True)
+        with pager_cols[2]:
+            if st.button("Next →", disabled=current_page >= total_pages, key=f"bill_next_{property_id}"):
+                st.session_state[bill_page_key] = current_page + 1
+                st.rerun()
+
     else:
         with st.container(key=grid_key):
             header = st.columns([1] * len(visible) + ([0.42, 0.32, 0.32] if has_pdf_action else [0.32, 0.32]), gap=0)
