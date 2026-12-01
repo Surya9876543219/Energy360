@@ -1399,6 +1399,34 @@ def render_crud_entity(entity, title, property_id):
                 value = bill_row.get(source_path_column)
                 if pd.notna(value) and str(value).strip():
                     bill_pdf_paths[str(bill_row[key_col])] = str(value)
+            # Backfill older bill records whose original upload path was not saved by the previous app version.
+            missing_rows = rows[rows[source_path_column].isna() | (rows[source_path_column].astype(str).str.strip() == "")]
+            if not missing_rows.empty:
+                stored_files = _bill_pdf_files(property_id)
+                scanned_invoice_paths = {}
+                for stored_file in stored_files:
+                    try:
+                        response = _bill_volume_client().files.download(file_path=stored_file.path)
+                        stream = response.contents
+                        pdf_content = stream.read() if hasattr(stream, "read") else bytes(stream)
+                        invoice = (_bill_pdf_extract(pdf_content).get("bill_number") or "").strip().lower()
+                        if invoice:
+                            scanned_invoice_paths.setdefault(invoice, stored_file.path)
+                    except Exception:
+                        continue
+                for _, bill_row in missing_rows.iterrows():
+                    invoice = str(bill_row.get("bill_number") or "").strip().lower()
+                    matched_path = scanned_invoice_paths.get(invoice)
+                    if matched_path:
+                        bill_id_sql = str(bill_row[key_col]).replace("'", "''")
+                        path_sql = matched_path.replace("'", "''")
+                        client.query(f"""
+                            UPDATE {client.qschema}.fact_energy_bill
+                            SET {source_path_column}='{path_sql}'
+                            WHERE {key_col}='{bill_id_sql}'
+                              AND ({source_path_column} IS NULL OR TRIM(CAST({source_path_column} AS STRING))='')
+                        """)
+                        bill_pdf_paths[str(bill_row[key_col])] = matched_path
         elif entity == "bill_lines" and "energy_bill_id" in rows.columns and source_path_column:
             bill_ids = [str(x) for x in rows["energy_bill_id"].dropna().unique()]
             if bill_ids:
