@@ -1586,17 +1586,7 @@ def render_crud_entity(entity, title, property_id):
                             with detail_cols[idx % 2]:
                                 st.caption(label)
                                 st.write(shown)
-                    linked_pdf = bill_pdf_paths.get(record_id, "")
-                    if linked_pdf:
-                        try:
-                            pdf_response = _bill_volume_client().files.download(file_path=linked_pdf)
-                            pdf_stream = pdf_response.contents
-                            pdf_bytes = pdf_stream.read() if hasattr(pdf_stream, "read") else bytes(pdf_stream)
-                            st.download_button("Download Original PDF", pdf_bytes, file_name=os.path.basename(linked_pdf), mime="application/pdf", key=f"bill_popup_pdf_{property_id}_{record_id}")
-                        except Exception as exc:
-                            st.warning(f"Could not load original PDF: {exc}")
-                    else:
-                        st.info("No original PDF is linked to this bill.")
+                    st.caption("Use the PDF action in this bill's row to open the original document.")
 
             for idx, (field, _) in enumerate(present_columns, start=1):
                 value = bill_row.get(field)
@@ -1691,11 +1681,38 @@ def render_crud_entity(entity, title, property_id):
                         pdf_response = _bill_volume_client().files.download(file_path=active_pdf_path)
                         pdf_stream = pdf_response.contents
                         pdf_bytes = pdf_stream.read() if hasattr(pdf_stream, "read") else bytes(pdf_stream)
+                        # Use a Blob URL instead of a data: URL. Edge may block embedded
+                        # data:application/pdf URLs in sandboxed app frames.
                         pdf_encoded = base64.b64encode(pdf_bytes).decode("ascii")
-                        st.components.v1.html(
-                            f'<iframe src="data:application/pdf;base64,{pdf_encoded}" width="100%" height="680" style="border:1px solid #D5DEE8;border-radius:8px;" type="application/pdf"></iframe>',
-                            height=700, scrolling=True,
-                        )
+                        pdf_viewer_html = f"""
+                        <div style="width:100%;height:700px;border:1px solid #D5DEE8;border-radius:8px;overflow:hidden;background:#f7f9fc">
+                          <iframe id="energy360-pdf-{html.escape(record_id)}" title="Original bill PDF"
+                            style="width:100%;height:100%;border:0" type="application/pdf"></iframe>
+                          <div id="energy360-pdf-error-{html.escape(record_id)}" style="display:none;padding:16px;color:#9f1239">
+                            The browser could not display this PDF. Use the Download button below to open it locally.
+                          </div>
+                        </div>
+                        <script>
+                          (function() {{
+                            const encoded = "{pdf_encoded}";
+                            const binary = atob(encoded);
+                            const bytes = new Uint8Array(binary.length);
+                            for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+                            const blob = new Blob([bytes], {{ type: "application/pdf" }});
+                            const blobUrl = URL.createObjectURL(blob);
+                            const frame = document.getElementById("energy360-pdf-{html.escape(record_id)}");
+                            const error = document.getElementById("energy360-pdf-error-{html.escape(record_id)}");
+                            if (frame) {{
+                              frame.src = blobUrl;
+                              frame.addEventListener("error", function() {{
+                                if (error) error.style.display = "block";
+                              }});
+                            }}
+                            window.addEventListener("unload", function() {{ URL.revokeObjectURL(blobUrl); }});
+                          }})();
+                        </script>
+                        """
+                        st.components.v1.html(pdf_viewer_html, height=710, scrolling=True)
                         st.download_button("Download Original Bill PDF", pdf_bytes, file_name=os.path.basename(active_pdf_path), mime="application/pdf", key=f"crud_download_bill_pdf_{property_id}_{record_id}_inline")
                     except Exception as exc:
                         st.error(f"Unable to open linked bill PDF: {exc}")
