@@ -1103,21 +1103,24 @@ def _bill_duplicate_reason(property_id, pdf_bytes=None, fields=None, matches=Non
         if invoice_no and account_id and (pf.get("bill_number") or "").strip().lower() == invoice_no.lower() and (pm.get("account_id") or "").strip() == account_id:
             return f"Duplicate bill detected: invoice {invoice_no} is already waiting for confirmation."
 
-    # Exact-file duplicate: compare SHA-256 against PDFs already stored in this property's folder.
-    if pdf_bytes:
-        incoming_hash = hashlib.sha256(pdf_bytes).hexdigest()
-        try:
-            for existing_file in _bill_pdf_files(property_id):
-                if exclude_path and existing_file.path == exclude_path:
-                    continue
-                response = _bill_volume_client().files.download(file_path=existing_file.path)
-                stream = response.contents
-                existing_bytes = stream.read() if hasattr(stream, "read") else bytes(stream)
-                if hashlib.sha256(existing_bytes).hexdigest() == incoming_hash:
-                    return f"Duplicate PDF detected: {os.path.basename(existing_file.path)} has already been uploaded."
-        except Exception as exc:
-            # Fail closed rather than silently allow duplicates if the duplicate scan cannot complete.
-            raise RuntimeError(f"Could not verify whether this PDF already exists: {exc}") from exc
+    # An identical PDF may remain in the Volume after its bill row was deleted.
+    # Reuse that stored file during upload; the business-key check above still blocks
+    # invoices that are already present in fact_energy_bill.
+    return ""
+
+
+def _find_existing_bill_pdf(property_id, pdf_bytes):
+    """Return the existing Volume path for an identical PDF, if one exists."""
+    incoming_hash = hashlib.sha256(pdf_bytes).hexdigest()
+    try:
+        for existing_file in _bill_pdf_files(property_id):
+            response = _bill_volume_client().files.download(file_path=existing_file.path)
+            stream = response.contents
+            existing_bytes = stream.read() if hasattr(stream, "read") else bytes(stream)
+            if hashlib.sha256(existing_bytes).hexdigest() == incoming_hash:
+                return existing_file.path
+    except Exception as exc:
+        raise RuntimeError(f"Could not check existing bill PDFs in the Volume: {exc}") from exc
     return ""
 
 
@@ -1142,15 +1145,21 @@ def _render_bill_pdf_manager(property_id):
                     fields = _bill_pdf_extract(raw)
                     matches = _match_bill_account_meter(property_id, fields)
                     duplicate_message = _bill_duplicate_reason(
-                        property_id, pdf_bytes=raw, fields=fields, matches=matches, pending=pending
+                        property_id, fields=fields, matches=matches, pending=pending
                     )
                     if duplicate_message:
                         st.error(f"{upload.name}: {duplicate_message}")
                         continue
-                    target = f"{folder}/{uuid.uuid4().hex[:10]}_{safe_name}"
-                    client.files.upload(file_path=target, contents=io.BytesIO(raw), overwrite=False, use_parallel=False)
+                    # If the same PDF remains in the Volume but its bill record was deleted,
+                    # reuse the existing path instead of treating it as a duplicate upload.
+                    target = _find_existing_bill_pdf(property_id, raw)
+                    if target:
+                        st.info(f"Reusing existing PDF in the Volume: {os.path.basename(target)}")
+                    else:
+                        target = f"{folder}/{uuid.uuid4().hex[:10]}_{safe_name}"
+                        client.files.upload(file_path=target, contents=io.BytesIO(raw), overwrite=False, use_parallel=False)
                     pending[target] = {"name": os.path.basename(target), "fields": fields, "matches": matches}
-                    st.success(f"Uploaded and scanned: {upload.name}")
+                    st.success(f"Ready for bill review: {upload.name}")
                 except Exception as exc:
                     st.error(f"{upload.name}: {exc}")
             st.session_state[pending_key] = pending
