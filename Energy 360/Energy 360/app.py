@@ -1001,8 +1001,8 @@ def _bill_pdf_extract(pdf_bytes):
     amt = r"([0-9][0-9,]*(?:\.[0-9]{1,2})?)"
     dt = r"([0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{1,2}[/-][0-9]{1,2}[/-][0-9]{2,4})"
     return {
-        "account_number": pick([r"(?:utility\\s+)?account\\s*(?:number|no\\.?|#|id)?\\s*[:#-]?\\s*([A-Z0-9-]+)"]),
-        "meter_number": pick([r"meter\\s*(?:number|no\\.?|#|id)?\\s*[:#-]?\\s*([A-Z0-9-]+)"]),
+        "account_number": pick([r"(?:utility\s+)?account\s*(?:number|no\.?|#|id)?\s*[:#-]?\s*([A-Z0-9-]+)"]),
+        "meter_number": pick([r"meter\s*(?:number|no\.?|#|id)?\s*[:#-]?\s*([A-Z0-9-]+)"]),
         "bill_number": pick([r"(?:invoice|bill)\s*(?:number|no\.?|#|id)\s*[:#-]?\s*([A-Z0-9/-]+)"]),
         "invoice_date": pick([rf"(?:invoice|bill)\s*date\s*[:#-]?\s*{dt}"]),
         "due_date": pick([rf"(?:payment\s+)?due\s*date\s*[:#-]?\s*{dt}"]),
