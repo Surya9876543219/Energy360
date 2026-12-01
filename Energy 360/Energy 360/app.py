@@ -1349,6 +1349,26 @@ def clear_property_crud_cache():
 
 
 @st.fragment
+@st.cache_data(ttl=3600, show_spinner=False)
+def _bill_pdf_render_pages(pdf_bytes):
+    """Convert PDF pages to cached PNG images for reliable in-app viewing."""
+    import pypdfium2 as pdfium
+    document = pdfium.PdfDocument(pdf_bytes)
+    rendered = []
+    try:
+        for page_index in range(len(document)):
+            page = document[page_index]
+            bitmap = page.render(scale=1.35)
+            pil_image = bitmap.to_pil()
+            buffer = io.BytesIO()
+            pil_image.save(buffer, format="PNG", optimize=True)
+            rendered.append(buffer.getvalue())
+            page.close()
+    finally:
+        document.close()
+    return rendered
+
+
 def render_crud_entity(entity, title, property_id):
     client = data_client()
     try:
@@ -1404,38 +1424,12 @@ def render_crud_entity(entity, title, property_id):
                                if any(col["name"] == name for col in bill_columns)), None)
     try:
         if entity == "bills" and source_path_column:
+            # Read only the source paths already stored on bill rows. Do not download
+            # and parse every Volume PDF during ordinary table rendering.
             for _, bill_row in rows.iterrows():
                 value = bill_row.get(source_path_column)
                 if pd.notna(value) and str(value).strip():
                     bill_pdf_paths[str(bill_row[key_col])] = str(value)
-            # Backfill older bill records whose original upload path was not saved by the previous app version.
-            missing_rows = rows[rows[source_path_column].isna() | (rows[source_path_column].astype(str).str.strip() == "")]
-            if not missing_rows.empty:
-                stored_files = _bill_pdf_files(property_id)
-                scanned_invoice_paths = {}
-                for stored_file in stored_files:
-                    try:
-                        response = _bill_volume_client().files.download(file_path=stored_file.path)
-                        stream = response.contents
-                        pdf_content = stream.read() if hasattr(stream, "read") else bytes(stream)
-                        invoice = (_bill_pdf_extract(pdf_content).get("bill_number") or "").strip().lower()
-                        if invoice:
-                            scanned_invoice_paths.setdefault(invoice, stored_file.path)
-                    except Exception:
-                        continue
-                for _, bill_row in missing_rows.iterrows():
-                    invoice = str(bill_row.get("bill_number") or "").strip().lower()
-                    matched_path = scanned_invoice_paths.get(invoice)
-                    if matched_path:
-                        bill_id_sql = str(bill_row[key_col]).replace("'", "''")
-                        path_sql = matched_path.replace("'", "''")
-                        client.query(f"""
-                            UPDATE {client.qschema}.fact_energy_bill
-                            SET {source_path_column}='{path_sql}'
-                            WHERE {key_col}='{bill_id_sql}'
-                              AND ({source_path_column} IS NULL OR TRIM(CAST({source_path_column} AS STRING))='')
-                        """)
-                        bill_pdf_paths[str(bill_row[key_col])] = matched_path
         elif entity == "bill_lines" and "energy_bill_id" in rows.columns and source_path_column:
             bill_ids = [str(x) for x in rows["energy_bill_id"].dropna().unique()]
             if bill_ids:
@@ -1453,6 +1447,7 @@ def render_crud_entity(entity, title, property_id):
                     }
     except Exception as exc:
         st.warning(f"Unable to load linked bill documents: {exc}")
+
     grid_key = f"crud-inline-grid-{entity}-{property_id}"
     active_edit_key = f"crud_active_edit_{entity}_{property_id}"
     active_delete_key = f"crud_active_delete_{entity}_{property_id}"
@@ -1681,38 +1676,11 @@ def render_crud_entity(entity, title, property_id):
                         pdf_response = _bill_volume_client().files.download(file_path=active_pdf_path)
                         pdf_stream = pdf_response.contents
                         pdf_bytes = pdf_stream.read() if hasattr(pdf_stream, "read") else bytes(pdf_stream)
-                        # Use a Blob URL instead of a data: URL. Edge may block embedded
-                        # data:application/pdf URLs in sandboxed app frames.
-                        pdf_encoded = base64.b64encode(pdf_bytes).decode("ascii")
-                        pdf_viewer_html = f"""
-                        <div style="width:100%;height:700px;border:1px solid #D5DEE8;border-radius:8px;overflow:hidden;background:#f7f9fc">
-                          <iframe id="energy360-pdf-{html.escape(record_id)}" title="Original bill PDF"
-                            style="width:100%;height:100%;border:0" type="application/pdf"></iframe>
-                          <div id="energy360-pdf-error-{html.escape(record_id)}" style="display:none;padding:16px;color:#9f1239">
-                            The browser could not display this PDF. Use the Download button below to open it locally.
-                          </div>
-                        </div>
-                        <script>
-                          (function() {{
-                            const encoded = "{pdf_encoded}";
-                            const binary = atob(encoded);
-                            const bytes = new Uint8Array(binary.length);
-                            for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-                            const blob = new Blob([bytes], {{ type: "application/pdf" }});
-                            const blobUrl = URL.createObjectURL(blob);
-                            const frame = document.getElementById("energy360-pdf-{html.escape(record_id)}");
-                            const error = document.getElementById("energy360-pdf-error-{html.escape(record_id)}");
-                            if (frame) {{
-                              frame.src = blobUrl;
-                              frame.addEventListener("error", function() {{
-                                if (error) error.style.display = "block";
-                              }});
-                            }}
-                            window.addEventListener("unload", function() {{ URL.revokeObjectURL(blobUrl); }});
-                          }})();
-                        </script>
-                        """
-                        st.components.v1.html(pdf_viewer_html, height=710, scrolling=True)
+                        # Render PDF pages as images to avoid Edge blocking PDF iframes
+                        # embedded inside Streamlit's sandboxed component frame.
+                        rendered_pages = _bill_pdf_render_pages(pdf_bytes)
+                        for page_number, page_png in enumerate(rendered_pages, start=1):
+                            st.image(page_png, caption=f"Bill page {page_number}", use_container_width=True)
                         st.download_button("Download Original Bill PDF", pdf_bytes, file_name=os.path.basename(active_pdf_path), mime="application/pdf", key=f"crud_download_bill_pdf_{property_id}_{record_id}_inline")
                     except Exception as exc:
                         st.error(f"Unable to open linked bill PDF: {exc}")
