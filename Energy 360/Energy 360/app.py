@@ -1244,8 +1244,13 @@ def _render_bill_pdf_manager(property_id):
                             "usage_unit": unit.strip() or None, "subtotal_amount": subtotal.replace(",", "").strip() or None,
                             "tax_amount": tax.replace(",", "").strip() or None, "total_amount": total.replace(",", "").strip() or None,
                             "currency_code": currency.strip() or "USD", "bill_status": "Received",
-                            "payment_status": "Unpaid", "source_file_path": path,
+                            "payment_status": "Unpaid",
                         }
+                        # Store the PDF path in the actual source-document column defined by this workspace's table.
+                        bill_schema_names = {col["name"] for col in get_crud_columns("bills")}
+                        source_column = next((name for name in ("source_file_path", "source_document_path", "source_document", "document_path", "pdf_file_path") if name in bill_schema_names), None)
+                        if source_column:
+                            bill_values[source_column] = path
                         bill_id = save_crud_record("bills", bill_values)
                         # Create a bill line to associate the extracted consumption with its matched meter.
                         if meter[0] and usage.strip():
@@ -1382,26 +1387,35 @@ def render_crud_entity(entity, title, property_id):
     # This keeps Edit/Delete inside the same visual row instead of a detached rail.
     visible = list(rows.columns)
     bill_pdf_paths = {}
-    if entity == "bill_lines" and "energy_bill_id" in rows.columns:
-        try:
+    has_pdf_action = entity in ("bills", "bill_lines")
+    action_count = 3 if has_pdf_action else 2
+    bill_columns = get_crud_columns("bills") if has_pdf_action else []
+    source_path_candidates = ("source_file_path", "source_document_path", "source_document", "document_path", "pdf_file_path")
+    source_path_column = next((name for name in source_path_candidates
+                               if any(col["name"] == name for col in bill_columns)), None)
+    try:
+        if entity == "bills" and source_path_column:
+            for _, bill_row in rows.iterrows():
+                value = bill_row.get(source_path_column)
+                if pd.notna(value) and str(value).strip():
+                    bill_pdf_paths[str(bill_row[key_col])] = str(value)
+        elif entity == "bill_lines" and "energy_bill_id" in rows.columns and source_path_column:
             bill_ids = [str(x) for x in rows["energy_bill_id"].dropna().unique()]
             if bill_ids:
                 safe_ids = ", ".join("'" + x.replace("'", "''") + "'" for x in bill_ids)
                 bill_docs = client.query(f"""
-                    SELECT energy_bill_id, source_file_path
+                    SELECT energy_bill_id, {source_path_column} AS pdf_path
                     FROM {client.qschema}.fact_energy_bill
                     WHERE energy_bill_id IN ({safe_ids})
                 """)
                 if not bill_docs.empty:
                     bill_pdf_paths = {
-                        str(row["energy_bill_id"]): str(row["source_file_path"])
+                        str(row["energy_bill_id"]): str(row["pdf_path"])
                         for _, row in bill_docs.iterrows()
-                        if pd.notna(row.get("source_file_path")) and str(row.get("source_file_path")).strip()
+                        if pd.notna(row.get("pdf_path")) and str(row.get("pdf_path")).strip()
                     }
-        except Exception as exc:
-            st.warning(f"Unable to load linked bill documents: {exc}")
-    has_pdf_action = entity == "bill_lines"
-    action_count = 3 if has_pdf_action else 2
+    except Exception as exc:
+        st.warning(f"Unable to load linked bill documents: {exc}")
     grid_key = f"crud-inline-grid-{entity}-{property_id}"
     active_edit_key = f"crud_active_edit_{entity}_{property_id}"
     active_delete_key = f"crud_active_delete_{entity}_{property_id}"
@@ -1508,7 +1522,7 @@ def render_crud_entity(entity, title, property_id):
                     )
             if has_pdf_action:
                 with cells[-3]:
-                    linked_pdf = bill_pdf_paths.get(str(record.get("energy_bill_id", "")), "")
+                    linked_pdf = bill_pdf_paths.get(str(record.get("energy_bill_id", "")), "") if entity == "bill_lines" else bill_pdf_paths.get(record_id, "")
                     if linked_pdf:
                         if st.button("📄", key=f"crud_view_bill_pdf_{property_id}_{record_id}", help="View original bill PDF", use_container_width=True):
                             st.session_state[f"crud_active_bill_pdf_{property_id}"] = linked_pdf
