@@ -1630,59 +1630,59 @@ def render_crud_entity(entity, title, property_id):
     else:
         with st.container(key=grid_key):
         header = st.columns([1] * len(visible) + ([0.42, 0.32, 0.32] if has_pdf_action else [0.32, 0.32]), gap=0)
-        for idx, col_name in enumerate(visible):
-            label = " ".join(part[:1].upper() + part[1:] for part in col_name.replace("_", " ").split())
-            with header[idx]:
-                st.markdown(
-                    f'<div class="crud-inline-header" title="{html.escape(label, quote=True)}">{html.escape(label)}</div>',
-                    unsafe_allow_html=True,
-                )
-        if has_pdf_action:
-            with header[-3]:
-                st.markdown('<div class="crud-inline-header">Bill PDF</div>', unsafe_allow_html=True)
-        with header[-2]:
-            st.markdown('<div class="crud-inline-header">Edit</div>', unsafe_allow_html=True)
-        with header[-1]:
-            st.markdown('<div class="crud-inline-header">Delete</div>', unsafe_allow_html=True)
-
-        for _, record in rows.iterrows():
-            record_id = str(record[key_col])
-            cells = st.columns([1] * len(visible) + ([0.42, 0.32, 0.32] if has_pdf_action else [0.32, 0.32]), gap=0)
             for idx, col_name in enumerate(visible):
-                raw_value = record.get(col_name)
-                if pd.isna(raw_value):
-                    display_value = "—"
-                elif isinstance(raw_value, pd.Timestamp):
-                    display_value = raw_value.strftime("%Y-%m-%d")
-                else:
-                    display_value = str(raw_value)
-                with cells[idx]:
+                label = " ".join(part[:1].upper() + part[1:] for part in col_name.replace("_", " ").split())
+                with header[idx]:
                     st.markdown(
-                        f'<div class="crud-inline-cell" title="{html.escape(display_value, quote=True)}">{html.escape(display_value)}</div>',
+                        f'<div class="crud-inline-header" title="{html.escape(label, quote=True)}">{html.escape(label)}</div>',
                         unsafe_allow_html=True,
                     )
             if has_pdf_action:
-                with cells[-3]:
-                    linked_pdf = bill_pdf_paths.get(str(record.get("energy_bill_id", "")), "") if entity == "bill_lines" else bill_pdf_paths.get(record_id, "")
-                    if linked_pdf:
-                        if st.button("📄", key=f"crud_view_bill_pdf_{property_id}_{record_id}", help="View original bill PDF", use_container_width=True):
-                            st.session_state[f"crud_active_bill_pdf_{property_id}"] = linked_pdf
+                with header[-3]:
+                    st.markdown('<div class="crud-inline-header">Bill PDF</div>', unsafe_allow_html=True)
+            with header[-2]:
+                st.markdown('<div class="crud-inline-header">Edit</div>', unsafe_allow_html=True)
+            with header[-1]:
+                st.markdown('<div class="crud-inline-header">Delete</div>', unsafe_allow_html=True)
+
+            for _, record in rows.iterrows():
+                record_id = str(record[key_col])
+                cells = st.columns([1] * len(visible) + ([0.42, 0.32, 0.32] if has_pdf_action else [0.32, 0.32]), gap=0)
+                for idx, col_name in enumerate(visible):
+                    raw_value = record.get(col_name)
+                    if pd.isna(raw_value):
+                        display_value = "—"
+                    elif isinstance(raw_value, pd.Timestamp):
+                        display_value = raw_value.strftime("%Y-%m-%d")
                     else:
-                        st.markdown('<div class="crud-inline-cell" title="No PDF linked">—</div>', unsafe_allow_html=True)
-            with cells[-2]:
-                if st.button(
-                    "✏️", key=f"crud_edit_row_{entity}_{property_id}_{record_id}",
-                    help="Edit this row", use_container_width=True,
-                ):
-                    st.session_state[active_edit_key] = record_id
-                    st.session_state.pop(active_delete_key, None)
-            with cells[-1]:
-                if st.button(
-                    "🗑️", key=f"crud_delete_row_{entity}_{property_id}_{record_id}",
-                    help="Delete this row", use_container_width=True,
-                ):
-                    st.session_state[active_delete_key] = record_id
-                    st.session_state.pop(active_edit_key, None)
+                        display_value = str(raw_value)
+                    with cells[idx]:
+                        st.markdown(
+                            f'<div class="crud-inline-cell" title="{html.escape(display_value, quote=True)}">{html.escape(display_value)}</div>',
+                            unsafe_allow_html=True,
+                        )
+                if has_pdf_action:
+                    with cells[-3]:
+                        linked_pdf = bill_pdf_paths.get(str(record.get("energy_bill_id", "")), "") if entity == "bill_lines" else bill_pdf_paths.get(record_id, "")
+                        if linked_pdf:
+                            if st.button("📄", key=f"crud_view_bill_pdf_{property_id}_{record_id}", help="View original bill PDF", use_container_width=True):
+                                st.session_state[f"crud_active_bill_pdf_{property_id}"] = linked_pdf
+                        else:
+                            st.markdown('<div class="crud-inline-cell" title="No PDF linked">—</div>', unsafe_allow_html=True)
+                with cells[-2]:
+                    if st.button(
+                        "✏️", key=f"crud_edit_row_{entity}_{property_id}_{record_id}",
+                        help="Edit this row", use_container_width=True,
+                    ):
+                        st.session_state[active_edit_key] = record_id
+                        st.session_state.pop(active_delete_key, None)
+                with cells[-1]:
+                    if st.button(
+                        "🗑️", key=f"crud_delete_row_{entity}_{property_id}_{record_id}",
+                        help="Delete this row", use_container_width=True,
+                    ):
+                        st.session_state[active_delete_key] = record_id
+                        st.session_state.pop(active_edit_key, None)
 
 
     if has_pdf_action:
