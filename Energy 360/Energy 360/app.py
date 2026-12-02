@@ -1536,7 +1536,7 @@ def render_crud_entity(entity, title, property_id):
         present_columns = [(key, label) for key, label in bill_columns if key in rows.columns]
         _w = {"due_date": 1.0, "utility_account_id": 1.7, "vendor_id": 1.5,
               "total_amount": 1.1, "payment_status": 1.15, "bill_status": 1.15}
-        column_weights = [1.9] + [_w.get(k, 1.0) for k, _ in present_columns] + [2.4]
+        column_weights = [1.9] + [_w.get(k, 1.0) for k, _ in present_columns] + [2.9]
         _right_cols = {"total_amount"}
         _badge_cols = {"payment_status", "bill_status"}
         _badge_tone = {
@@ -1604,7 +1604,10 @@ def render_crud_entity(entity, title, property_id):
           div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) [data-testid="stPopover"] > button:hover { border-color: #1996B5 !important; color: #0F6F8A !important; background: #F2FAFD !important; }
           div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) [data-testid="stButton"] button:disabled { background: #F3F5F8 !important; color: #A3AEBB !important; }
           div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) [data-testid="stHorizontalBlock"] { border-bottom: 0; background: transparent !important; gap: 6px !important; padding: 0 8px; align-items: center !important; }
-          div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) [data-testid="stHorizontalBlock"] > div { display: block; }
+          div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) [data-testid="stHorizontalBlock"] { flex-wrap: nowrap !important; }
+          div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) [data-testid="stHorizontalBlock"] > div { display: block; flex: 1 1 0 !important; min-width: 0 !important; width: auto !important; }
+          /* Minimizable action panels (PDF / Edit) */
+          .bill-panel-title { font-weight: 700; color: #17324D; font-size: 14px; padding-top: 6px; }
         </style>
         """, unsafe_allow_html=True)
 
@@ -1689,8 +1692,13 @@ def render_crud_entity(entity, title, property_id):
             # Render the selected action panel directly beneath this bill row.
             if str(st.session_state.get(active_edit_key, "")) == record_id:
                 with st.container(border=True):
-                    st.markdown(f"**Edit Bill — {html.escape(bill_no)}**")
-                    with st.form(f"crud_edit_{entity}_{property_id}_{record_id}_inline"):
+                    _t, _c = st.columns([6, 1])
+                    _t.markdown(f'<div class="bill-panel-title">Edit Bill — {html.escape(bill_no)}</div>', unsafe_allow_html=True)
+                    if _c.button("✕ Close", key=f"crud_close_edit_{entity}_{property_id}_{record_id}", use_container_width=True):
+                        st.session_state.pop(active_edit_key, None)
+                        st.rerun()
+                    _edit_box = st.expander("Minimize / expand edit form", expanded=True)
+                    with _edit_box, st.form(f"crud_edit_{entity}_{property_id}_{record_id}_inline"):
                         values = {}
                         for col in editable:
                             name, dtype = col["name"], col["type"]
@@ -1751,19 +1759,24 @@ def render_crud_entity(entity, title, property_id):
             active_pdf_path = st.session_state.get(f"crud_active_bill_pdf_{property_id}")
             if active_pdf_path and active_pdf_path == bill_pdf_paths.get(record_id, ""):
                 with st.container(border=True):
-                    st.markdown(f"**Original Bill PDF — {html.escape(bill_no)}**")
-                    try:
-                        pdf_response = _bill_volume_client().files.download(file_path=active_pdf_path)
-                        pdf_stream = pdf_response.contents
-                        pdf_bytes = pdf_stream.read() if hasattr(pdf_stream, "read") else bytes(pdf_stream)
-                        # Render PDF pages as images to avoid Edge blocking PDF iframes
-                        # embedded inside Streamlit's sandboxed component frame.
-                        rendered_pages = _bill_pdf_render_pages(pdf_bytes)
-                        for page_number, page_png in enumerate(rendered_pages, start=1):
-                            st.image(page_png, caption=f"Bill page {page_number}", use_container_width=True)
-                        st.download_button("Download Original Bill PDF", pdf_bytes, file_name=os.path.basename(active_pdf_path), mime="application/pdf", key=f"crud_download_bill_pdf_{property_id}_{record_id}_inline")
-                    except Exception as exc:
-                        st.error(f"Unable to open linked bill PDF: {exc}")
+                    _t, _c = st.columns([6, 1])
+                    _t.markdown(f'<div class="bill-panel-title">Original Bill PDF — {html.escape(bill_no)}</div>', unsafe_allow_html=True)
+                    if _c.button("✕ Close", key=f"crud_close_bill_pdf_{property_id}_{record_id}", use_container_width=True):
+                        st.session_state.pop(f"crud_active_bill_pdf_{property_id}", None)
+                        st.rerun()
+                    with st.expander("Minimize / expand bill PDF", expanded=True):
+                        try:
+                            pdf_response = _bill_volume_client().files.download(file_path=active_pdf_path)
+                            pdf_stream = pdf_response.contents
+                            pdf_bytes = pdf_stream.read() if hasattr(pdf_stream, "read") else bytes(pdf_stream)
+                            # Render PDF pages as images to avoid Edge blocking PDF iframes
+                            # embedded inside Streamlit's sandboxed component frame.
+                            rendered_pages = _bill_pdf_render_pages(pdf_bytes)
+                            for page_number, page_png in enumerate(rendered_pages, start=1):
+                                st.image(page_png, caption=f"Bill page {page_number}", use_container_width=True)
+                            st.download_button("Download Original Bill PDF", pdf_bytes, file_name=os.path.basename(active_pdf_path), mime="application/pdf", key=f"crud_download_bill_pdf_{property_id}_{record_id}_inline")
+                        except Exception as exc:
+                            st.error(f"Unable to open linked bill PDF: {exc}")
 
 
 
