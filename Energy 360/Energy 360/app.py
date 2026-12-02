@@ -1519,455 +1519,360 @@ def render_crud_entity(entity, title, property_id):
     </style>
     """, unsafe_allow_html=True)
 
-    if entity == "bills":
-        # Single aligned table: Bill details, PDF, Edit and Delete controls stay on each row.
-        bill_page_key = f"bill_table_page_{property_id}"
-        page_size = 10
-        total_bill_rows = len(rows)
-        total_pages = max(1, (total_bill_rows + page_size - 1) // page_size)
-        current_page = min(max(int(st.session_state.get(bill_page_key, 1)), 1), total_pages)
-        page_rows = rows.iloc[(current_page - 1) * page_size: current_page * page_size]
+    # ---- Unified table: every CRUD entity uses the same aligned, sticky-header design ----
+    def _singular(label):
+        if label.endswith("ies"):
+            return label[:-3] + "y"
+        if label.endswith("sses"):
+            return label[:-2]
+        return label[:-1] if label.endswith("s") else label
 
-        bill_columns = [
+    noun = _singular(title)
+    is_bills = entity == "bills"
+    page_key = f"crud_table_page_{entity}_{property_id}"
+    page_size = 10
+    total_rows = len(rows)
+    total_pages = max(1, (total_rows + page_size - 1) // page_size)
+    current_page = min(max(int(st.session_state.get(page_key, 1)), 1), total_pages)
+    page_rows = rows.iloc[(current_page - 1) * page_size: current_page * page_size]
+
+    if is_bills:
+        _curated = [
             ("due_date", "Due Date"), ("utility_account_id", "Utility Account"),
             ("vendor_id", "Vendor"), ("total_amount", "Total Amount"),
             ("payment_status", "Payment Status"), ("bill_status", "Bill Status"),
         ]
-        present_columns = [(key, label) for key, label in bill_columns if key in rows.columns]
+        present_columns = [(k, lbl) for k, lbl in _curated if k in rows.columns]
         _w = {"due_date": 1.0, "utility_account_id": 1.75, "vendor_id": 1.55,
               "total_amount": 1.15, "payment_status": 1.3, "bill_status": 1.25}
-        column_weights = [1.9] + [_w.get(k, 1.0) for k, _ in present_columns] + [2.9]
-        _right_cols = {"total_amount"}
-        _badge_cols = {"payment_status", "bill_status"}
-        _badge_tone = {
-            "paid": "ok", "posted": "ok", "approved": "ok", "complete": "ok", "completed": "ok",
-            "unpaid": "warn", "pending": "warn", "partial": "warn", "partially paid": "warn", "received": "info",
-            "overdue": "bad", "disputed": "bad", "rejected": "bad", "void": "mute", "voided": "mute", "cancelled": "mute",
-        }
+        first_label = "Bill"
+    else:
+        present_columns = [
+            (c, " ".join(part[:1].upper() + part[1:] for part in c.replace("_", " ").split()))
+            for c in rows.columns if c != key_col
+        ]
+        _w = {}
+        first_label = "Record"
+    _actions_weight = 2.9 if has_pdf_action else 2.0
+    column_weights = [1.9] + [_w.get(k, 1.2) for k, _ in present_columns] + [_actions_weight]
 
-        st.markdown("""
+    _numeric_cols = {c for c in rows.columns
+                     if pd.api.types.is_numeric_dtype(rows[c]) and not pd.api.types.is_bool_dtype(rows[c])}
+    _right_cols = {"total_amount"} if is_bills else _numeric_cols
+    _badge_cols = {"payment_status", "bill_status"} if is_bills else {
+        c for c, _ in present_columns if "status" in c.lower()}
+    _badge_tone = {
+        "paid": "ok", "posted": "ok", "approved": "ok", "complete": "ok", "completed": "ok", "active": "ok", "true": "ok",
+        "unpaid": "warn", "pending": "warn", "partial": "warn", "partially paid": "warn", "draft": "warn",
+        "received": "info", "open": "info", "submitted": "info",
+        "overdue": "bad", "disputed": "bad", "rejected": "bad", "expired": "bad",
+        "void": "mute", "voided": "mute", "cancelled": "mute", "inactive": "mute", "closed": "mute", "false": "mute",
+    }
+
+    _table_key = f"bill_table_{entity}_{property_id}"
+    _n_data = len(present_columns)
+    _wide = _n_data > 6
+    if _wide:
+        _table_key += "_wide"
+        _min_px = 150 * (_n_data + 1) + 280
+        st.markdown(f"""
         <style>
-          /* Bill table: keyed container so the sticky header and zero-gap rows are reliable. */
-          [class*="st-key-bill_table_"] { gap: 0 !important; }
-          [class*="st-key-bill_table_"] > *:has(.bill-grid-header) {
-            position: sticky !important; top: 0 !important; z-index: 999 !important;
-            background: #EEF3F8 !important; border-radius: 10px 10px 0 0;
-            box-shadow: 0 1px 0 #D5DFE9, 0 4px 8px rgba(23,50,77,.08);
-          }
-          div[data-testid="stHorizontalBlock"]:has(.bill-grid-header),
-          div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) {
-            gap: 0 !important; align-items: stretch !important; flex-wrap: nowrap !important;
-          }
-          div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) {
-            border-bottom: 1px solid #E3EAF1; min-height: 56px; transition: background .12s ease;
-          }
-          div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell.alt) { background: #F8FAFC; }
-          div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell):hover { background: #EEF6FB; }
-          div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) > div,
-          div[data-testid="stHorizontalBlock"]:has(.bill-grid-header) > div {
-            display: flex !important; flex-direction: column; justify-content: center; min-width: 0 !important;
-          }
-          div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) [data-testid="stVerticalBlock"],
-          div[data-testid="stHorizontalBlock"]:has(.bill-grid-header) [data-testid="stVerticalBlock"] { gap: 0 !important; }
-          div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) [data-testid="stMarkdownContainer"] p,
-          div[data-testid="stHorizontalBlock"]:has(.bill-grid-header) [data-testid="stMarkdownContainer"] p { margin: 0 !important; }
-          div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) [data-testid="stElementContainer"],
-          div[data-testid="stHorizontalBlock"]:has(.bill-grid-header) [data-testid="stElementContainer"] { width: 100% !important; margin: 0 !important; }
-          .bill-grid-header {
-            height: 46px; box-sizing: border-box; display: flex; align-items: center;
-            padding: 0 12px; color: #17324D; font-size: 11px; font-weight: 750;
-            letter-spacing: .03em; text-transform: uppercase; white-space: nowrap;
-          }
-          .bill-grid-header.right { justify-content: flex-end; }
-          .bill-grid-header.center { justify-content: center; }
-          .bill-grid-cell {
-            height: 56px; box-sizing: border-box; display: flex; align-items: center;
-            padding: 0 12px; color: #1F2D3D; font-size: 13px;
-            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-            font-variant-numeric: tabular-nums;
-          }
-          .bill-grid-cell.right { justify-content: flex-end; font-weight: 650; }
-          .bill-badge {
-            display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px;
-            border-radius: 999px; font-size: 11.5px; font-weight: 650; line-height: 1.4;
-          }
-          .bill-badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-          .bill-badge.ok   { background: #E6F6EC; color: #17803D; }
-          .bill-badge.warn { background: #FFF3DC; color: #A4600A; }
-          .bill-badge.info { background: #E5F0FB; color: #1D5FA8; }
-          .bill-badge.bad  { background: #FDE8E8; color: #B42318; }
-          .bill-badge.mute { background: #EEF1F4; color: #566474; }
-          div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) [data-testid="stPopover"] > button,
-          div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) [data-testid="stButton"] button {
-            height: 34px !important; min-height: 34px !important; padding: 0 10px !important;
-            font-size: 12.5px !important; font-weight: 600; white-space: nowrap !important;
-            border: 1px solid #D5DEE8 !important; border-radius: 8px !important; background: #FFFFFF !important;
-            color: #17324D !important; box-shadow: none !important; margin: 0 !important;
-          }
-          div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) [data-testid="stPopover"] { margin-left: 12px; width: calc(100% - 24px); }
-          div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) [data-testid="stPopover"] > button { justify-content: space-between; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px !important; }
-          div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) [data-testid="stButton"] button:hover:not(:disabled),
-          div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) [data-testid="stPopover"] > button:hover { border-color: #1996B5 !important; color: #0F6F8A !important; background: #F2FAFD !important; }
-          div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) [data-testid="stButton"] button:disabled { background: #F3F5F8 !important; color: #A3AEBB !important; }
-          /* Nested action-button row: stays on one line, evenly spaced. */
-          div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) [data-testid="stHorizontalBlock"] {
-            border-bottom: 0; background: transparent !important; min-height: 0; gap: 6px !important;
-            padding: 0 12px 0 6px; align-items: center !important;
-          }
-          div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) [data-testid="stHorizontalBlock"] > div {
-            display: block !important; flex: 1 1 0 !important; min-width: 0 !important; width: auto !important;
-          }
-          .bill-panel-title { font-weight: 700; color: #17324D; font-size: 14px; padding-top: 6px; }
+          .st-key-{_table_key} {{ overflow: auto !important; max-height: 72vh; border: 1px solid #E3EAF1; border-radius: 10px; }}
+          .st-key-{_table_key} > * {{ min-width: {_min_px}px; }}
+          .st-key-{_table_key} > *:has(.bill-grid-header) {{ border-radius: 0; }}
+          /* Keep the Actions column visible while scrolling sideways. */
+          .st-key-{_table_key} div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) > div:last-child,
+          .st-key-{_table_key} div[data-testid="stHorizontalBlock"]:has(.bill-grid-header) > div:last-child {{
+            position: sticky; right: 0; z-index: 6; background: #FFFFFF;
+            box-shadow: -8px 0 8px -8px rgba(23,50,77,.25);
+          }}
+          .st-key-{_table_key} div[data-testid="stHorizontalBlock"]:has(.bill-grid-header) > div:last-child {{ background: #EEF3F8; }}
+          .st-key-{_table_key} div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell.alt) > div:last-child {{ background: #F8FAFC; }}
+          .st-key-{_table_key} div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell):hover > div:last-child {{ background: #EEF6FB; }}
         </style>
         """, unsafe_allow_html=True)
 
-        with st.container(key=f"bill_table_{property_id}"):
-            # A dedicated scroll surface makes sticky headers reliable in Streamlit.
-            header_cols = st.columns(column_weights, gap=0)
-            header_labels = ["Bill"] + [label for _, label in present_columns] + ["Actions"]
-            _hdr_keys = [None] + [k for k, _ in present_columns] + [None]
-            for idx, label in enumerate(header_labels):
-                _cls = "right" if _hdr_keys[idx] in _right_cols else ("center" if label == "Actions" else "")
-                with header_cols[idx]:
-                    st.markdown(f'<div class="bill-grid-header {_cls}">{html.escape(label)}</div>', unsafe_allow_html=True)
+    st.markdown("""
+    <style>
+      /* Bill table: keyed container so the sticky header and zero-gap rows are reliable. */
+      [class*="st-key-bill_table_"] { gap: 0 !important; }
+      [class*="st-key-bill_table_"] > *:has(.bill-grid-header) {
+        position: sticky !important; top: 0 !important; z-index: 999 !important;
+        background: #EEF3F8 !important; border-radius: 10px 10px 0 0;
+        box-shadow: 0 1px 0 #D5DFE9, 0 4px 8px rgba(23,50,77,.08);
+      }
+      div[data-testid="stHorizontalBlock"]:has(.bill-grid-header),
+      div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) {
+        gap: 0 !important; align-items: stretch !important; flex-wrap: nowrap !important;
+      }
+      div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) {
+        border-bottom: 1px solid #E3EAF1; min-height: 56px; transition: background .12s ease;
+      }
+      div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell.alt) { background: #F8FAFC; }
+      div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell):hover { background: #EEF6FB; }
+      div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) > div,
+      div[data-testid="stHorizontalBlock"]:has(.bill-grid-header) > div {
+        display: flex !important; flex-direction: column; justify-content: center; min-width: 0 !important;
+      }
+      div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) [data-testid="stVerticalBlock"],
+      div[data-testid="stHorizontalBlock"]:has(.bill-grid-header) [data-testid="stVerticalBlock"] { gap: 0 !important; justify-content: center !important; height: 100%; }
+      div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) [data-testid="stMarkdownContainer"],
+      div[data-testid="stHorizontalBlock"]:has(.bill-grid-header) [data-testid="stMarkdownContainer"] { margin: 0 !important; }
+      div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) [data-testid="stMarkdownContainer"] p,
+      div[data-testid="stHorizontalBlock"]:has(.bill-grid-header) [data-testid="stMarkdownContainer"] p { margin: 0 !important; }
+      div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) [data-testid="stElementContainer"],
+      div[data-testid="stHorizontalBlock"]:has(.bill-grid-header) [data-testid="stElementContainer"] { width: 100% !important; margin: 0 !important; }
+      .bill-grid-header {
+        height: 46px; box-sizing: border-box; display: flex; align-items: center;
+        padding: 0 12px; color: #17324D; font-size: 11px; font-weight: 750;
+        letter-spacing: .03em; text-transform: uppercase; white-space: nowrap;
+      }
+      .bill-grid-header.right { justify-content: flex-end; }
+      .bill-grid-header.center { justify-content: center; }
+      .bill-grid-cell {
+        height: 55px; box-sizing: border-box; display: flex; align-items: center;
+        padding: 0 12px; color: #1F2D3D; font-size: 13px;
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        font-variant-numeric: tabular-nums;
+      }
+      .bill-grid-cell.right { justify-content: flex-end; }
+          .bill-grid-cell.money { font-weight: 650; }
+      .bill-badge {
+        display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px;
+        border-radius: 999px; font-size: 11.5px; font-weight: 650; line-height: 1.4;
+      }
+      .bill-badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+      .bill-badge.ok   { background: #E6F6EC; color: #17803D; }
+      .bill-badge.warn { background: #FFF3DC; color: #A4600A; }
+      .bill-badge.info { background: #E5F0FB; color: #1D5FA8; }
+      .bill-badge.bad  { background: #FDE8E8; color: #B42318; }
+      .bill-badge.mute { background: #EEF1F4; color: #566474; }
+      div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) [data-testid="stPopover"] > button,
+      div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) [data-testid="stButton"] button {
+        height: 34px !important; min-height: 34px !important; padding: 0 10px !important;
+        font-size: 12.5px !important; font-weight: 600; white-space: nowrap !important;
+        border: 1px solid #D5DEE8 !important; border-radius: 8px !important; background: #FFFFFF !important;
+        color: #17324D !important; box-shadow: none !important; margin: 0 !important;
+      }
+      div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) [data-testid="stPopover"] { margin-left: 12px; width: calc(100% - 24px); }
+      div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) [data-testid="stPopover"] > button { justify-content: space-between; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px !important; }
+      div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) [data-testid="stButton"] button:hover:not(:disabled),
+      div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) [data-testid="stPopover"] > button:hover { border-color: #1996B5 !important; color: #0F6F8A !important; background: #F2FAFD !important; }
+      div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) [data-testid="stButton"] button:disabled { background: #F3F5F8 !important; color: #A3AEBB !important; }
+      /* Nested action-button row: stays on one line, evenly spaced. */
+      div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) [data-testid="stHorizontalBlock"] {
+        border-bottom: 0; background: transparent !important; min-height: 0; gap: 6px !important;
+        padding: 0 12px 0 6px; align-items: center !important;
+      }
+      div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) [data-testid="stHorizontalBlock"] > div {
+        display: block !important; flex: 1 1 0 !important; min-width: 0 !important; width: auto !important;
+      }
+      .bill-panel-title { font-weight: 700; color: #17324D; font-size: 14px; padding-top: 6px; }
+    </style>
+    """, unsafe_allow_html=True)
 
-            detail_columns = [
-                ("bill_number", "Bill Number"), ("property_id", "Property"),
-                ("utility_account_id", "Utility Account"), ("vendor_id", "Vendor"),
-                ("contract_id", "Contract"), ("bill_period_start", "Bill Period Start"),
-                ("bill_period_end", "Bill Period End"), ("invoice_date", "Invoice Date"),
-                ("due_date", "Due Date"), ("total_usage_quantity", "Total Usage"),
-                ("usage_unit", "Usage Unit"), ("subtotal_amount", "Subtotal Amount"),
-                ("tax_amount", "Tax Amount"), ("total_amount", "Total Amount"),
-                ("currency_code", "Currency"), ("amount_paid", "Amount Paid"),
-                ("balance_amount", "Balance"), ("payment_status", "Payment Status"),
-                ("bill_status", "Bill Status"), ("source_document_uri", "Source Document"),
-                ("created_at", "Created At"),
-            ]
+    st.markdown('<div style="height:2px"></div>', unsafe_allow_html=True)
 
-            for _row_pos, (_, bill_row) in enumerate(page_rows.iterrows()):
-                record_id = str(bill_row[key_col])
-                bill_no = str(bill_row.get("bill_number", record_id))
-                row_cols = st.columns(column_weights, gap=0)
-                _alt_cls = " alt" if _row_pos % 2 else ""
+    detail_columns = (
+        [
+            ("bill_number", "Bill Number"), ("property_id", "Property"),
+            ("utility_account_id", "Utility Account"), ("vendor_id", "Vendor"),
+            ("contract_id", "Contract"), ("bill_period_start", "Bill Period Start"),
+            ("bill_period_end", "Bill Period End"), ("invoice_date", "Invoice Date"),
+            ("due_date", "Due Date"), ("total_usage_quantity", "Total Usage"),
+            ("usage_unit", "Usage Unit"), ("subtotal_amount", "Subtotal Amount"),
+            ("tax_amount", "Tax Amount"), ("total_amount", "Total Amount"),
+            ("currency_code", "Currency"), ("amount_paid", "Amount Paid"),
+            ("balance_amount", "Balance"), ("payment_status", "Payment Status"),
+            ("bill_status", "Bill Status"), ("source_document_uri", "Source Document"),
+            ("created_at", "Created At"),
+        ] if is_bills else
+        [(c, " ".join(part[:1].upper() + part[1:] for part in c.replace("_", " ").split())) for c in rows.columns]
+    )
 
-                with row_cols[0]:
-                    with st.popover(record_id, use_container_width=True):
-                        st.markdown(f"#### Bill Details — {html.escape(bill_no)}")
-                        detail_cols = st.columns(2)
-                        for idx, (field, label) in enumerate(detail_columns):
-                            if field in rows.columns:
-                                value = bill_row.get(field)
-                                shown = "—" if pd.isna(value) or str(value).strip() == "" else str(value)
-                                with detail_cols[idx % 2]:
-                                    st.caption(label)
-                                    st.write(shown)
-                        st.caption("Use the PDF action in this bill's row to open the original document.")
+    def _cell_text(field, value):
+        if value is None or (not isinstance(value, (list, dict, tuple)) and pd.isna(value)):
+            return "—"
+        if isinstance(value, pd.Timestamp):
+            return value.strftime("%Y-%m-%d")
+        if field in _right_cols:
+            try:
+                number = float(value)
+                if is_bills:
+                    return f"${number:,.2f}"
+                return f"{number:,.2f}" if not number.is_integer() else f"{int(number)}"
+            except (TypeError, ValueError):
+                pass
+        return str(value)
 
-                for idx, (field, _) in enumerate(present_columns, start=1):
-                    value = bill_row.get(field)
-                    display = "—" if pd.isna(value) else (value.strftime("%Y-%m-%d") if isinstance(value, pd.Timestamp) else str(value))
-                    _cls = ("right" if field in _right_cols else "") + _alt_cls
-                    if field in _right_cols and not pd.isna(value):
-                        try:
-                            display = f"${float(value):,.2f}"
-                        except (TypeError, ValueError):
-                            pass
-                    if field in _badge_cols and display != "—":
-                        _tone = _badge_tone.get(display.strip().lower(), "mute")
-                        _inner = f'<span class="bill-badge {_tone}">{html.escape(display)}</span>'
-                    else:
-                        _inner = html.escape(display)
-                    with row_cols[idx]:
-                        st.markdown(f'<div class="bill-grid-cell {_cls}" title="{html.escape(display)}">{_inner}</div>', unsafe_allow_html=True)
+    with st.container(key=_table_key):
+        header_cols = st.columns(column_weights, gap=0)
+        header_labels = [first_label] + [lbl for _, lbl in present_columns] + ["Actions"]
+        _hdr_keys = [None] + [k for k, _ in present_columns] + [None]
+        for idx, label in enumerate(header_labels):
+            _cls = "right" if _hdr_keys[idx] in _right_cols else ("center" if label == "Actions" else "")
+            with header_cols[idx]:
+                st.markdown(f'<div class="bill-grid-header {_cls}">{html.escape(label)}</div>', unsafe_allow_html=True)
 
-                with row_cols[-1]:
-                    action_cols = st.columns(3, gap=0)
-                    linked_pdf = bill_pdf_paths.get(record_id, "")
-                    with action_cols[0]:
-                        if st.button("PDF", key=f"crud_view_bill_pdf_{property_id}_{record_id}", help="View original bill PDF", disabled=not bool(linked_pdf), use_container_width=True):
-                            st.session_state[f"crud_active_bill_pdf_{property_id}"] = linked_pdf
-                            st.rerun(scope="fragment")
-                    with action_cols[1]:
-                        if st.button("Edit", key=f"crud_edit_row_{entity}_{property_id}_{record_id}", help="Edit this bill", use_container_width=True):
-                            st.session_state[active_edit_key] = record_id
-                            st.session_state.pop(active_delete_key, None)
-                            st.rerun(scope="fragment")
-                    with action_cols[2]:
-                        if st.button("Delete", key=f"crud_delete_row_{entity}_{property_id}_{record_id}", help="Delete this bill", use_container_width=True):
-                            st.session_state[active_delete_key] = record_id
-                            st.session_state.pop(active_edit_key, None)
-                            st.rerun(scope="fragment")
-                # Render the selected action panel directly beneath this bill row.
-                if str(st.session_state.get(active_edit_key, "")) == record_id:
-                    with st.container(border=True):
-                        _t, _c = st.columns([6, 1])
-                        _t.markdown(f'<div class="bill-panel-title">Edit Bill — {html.escape(bill_no)}</div>', unsafe_allow_html=True)
-                        if _c.button("✕ Close", key=f"crud_close_edit_{entity}_{property_id}_{record_id}", use_container_width=True):
-                            st.session_state.pop(active_edit_key, None)
-                            st.rerun(scope="fragment")
-                        _edit_box = st.expander("Minimize / expand edit form", expanded=True)
-                        with _edit_box, st.form(f"crud_edit_{entity}_{property_id}_{record_id}_inline"):
-                            values = {}
-                            for col in editable:
-                                name, dtype = col["name"], col["type"]
-                                label = name.replace("_", " ").title()
-                                current_value = bill_row.get(name)
-                                if name in rels:
-                                    options = get_crud_choices(entity, name, property_id)
-                                    option_ids = [x[0] for x in options]
-                                    current_id = str(current_value) if pd.notna(current_value) else ""
-                                    if current_id and current_id not in option_ids:
-                                        options = [(current_id, current_id)] + options
-                                    options = [("", "— None —")] + options
-                                    idx = next((i for i, x in enumerate(options) if x[0] == current_id), 0)
-                                    chosen = st.selectbox(label, options, index=idx, format_func=lambda x: x[1], key=f"crud_edit_{entity}_{name}_{record_id}_inline")
-                                    values[name] = chosen[0] or None
-                                elif dtype == "boolean":
-                                    values[name] = st.checkbox(label, value=bool(current_value) if pd.notna(current_value) else False, key=f"crud_edit_{entity}_{name}_{record_id}_inline")
-                                else:
-                                    default = "" if pd.isna(current_value) else str(current_value)
-                                    values[name] = st.text_input(label, value=default, key=f"crud_edit_{entity}_{name}_{record_id}_inline")
-                            save_col, cancel_col = st.columns(2)
-                            with save_col:
-                                submitted = st.form_submit_button("Save Changes", type="primary", use_container_width=True)
-                            with cancel_col:
-                                cancel = st.form_submit_button("Cancel", use_container_width=True)
-                            if submitted:
-                                try:
-                                    save_crud_record(entity, values, record_id)
-                                    st.session_state.pop(active_edit_key, None)
-                                    clear_property_crud_cache()
-                                    st.success("Bill updated.")
-                                    st.rerun()
-                                except DataAccessError as exc:
-                                    st.error(f"Update blocked: {exc}")
-                            elif cancel:
-                                st.session_state.pop(active_edit_key, None)
-                                st.rerun(scope="fragment")
+        for _row_pos, (_, bill_row) in enumerate(page_rows.iterrows()):
+            record_id = str(bill_row[key_col])
+            record_label = str(bill_row.get("bill_number", record_id)) if is_bills else record_id
+            row_cols = st.columns(column_weights, gap=0)
+            _alt_cls = " alt" if _row_pos % 2 else ""
 
-                if str(st.session_state.get(active_delete_key, "")) == record_id:
-                    with st.container(border=True):
-                        st.warning(f"Delete bill {bill_no}? This cannot be undone.")
-                        confirm_col, cancel_col = st.columns(2)
-                        with confirm_col:
-                            if st.button("Confirm Delete", key=f"crud_confirm_delete_{entity}_{record_id}_inline", type="primary", use_container_width=True):
-                                try:
-                                    delete_crud_record(entity, record_id)
-                                    st.session_state.pop(active_delete_key, None)
-                                    clear_property_crud_cache()
-                                    st.success("Bill deleted.")
-                                    st.rerun()
-                                except DataAccessError as exc:
-                                    st.error(f"Deletion blocked: {exc}")
-                        with cancel_col:
-                            if st.button("Cancel", key=f"crud_cancel_delete_{entity}_{record_id}_inline", use_container_width=True):
-                                st.session_state.pop(active_delete_key, None)
-                                st.rerun(scope="fragment")
+            with row_cols[0]:
+                with st.popover(record_id, use_container_width=True):
+                    st.markdown(f"#### {html.escape(noun)} Details — {html.escape(record_label)}")
+                    detail_cols = st.columns(2)
+                    shown_fields = [(f, lbl) for f, lbl in detail_columns if f in rows.columns]
+                    for idx, (field, label) in enumerate(shown_fields):
+                        value = bill_row.get(field)
+                        shown = "—" if (value is None or (not isinstance(value, (list, dict, tuple)) and pd.isna(value)) or str(value).strip() == "") else str(value)
+                        with detail_cols[idx % 2]:
+                            st.caption(label)
+                            st.write(shown)
+                    if has_pdf_action:
+                        st.caption("Use the PDF action in this row to open the original document.")
 
-                active_pdf_path = st.session_state.get(f"crud_active_bill_pdf_{property_id}")
-                if active_pdf_path and active_pdf_path == bill_pdf_paths.get(record_id, ""):
-                    with st.container(border=True):
-                        _t, _c = st.columns([6, 1])
-                        _t.markdown(f'<div class="bill-panel-title">Original Bill PDF — {html.escape(bill_no)}</div>', unsafe_allow_html=True)
-                        if _c.button("✕ Close", key=f"crud_close_bill_pdf_{property_id}_{record_id}", use_container_width=True):
-                            st.session_state.pop(f"crud_active_bill_pdf_{property_id}", None)
-                            st.rerun(scope="fragment")
-                        with st.expander("Minimize / expand bill PDF", expanded=True):
-                            try:
-                                pdf_response = _bill_volume_client().files.download(file_path=active_pdf_path)
-                                pdf_stream = pdf_response.contents
-                                pdf_bytes = pdf_stream.read() if hasattr(pdf_stream, "read") else bytes(pdf_stream)
-                                # Render PDF pages as images to avoid Edge blocking PDF iframes
-                                # embedded inside Streamlit's sandboxed component frame.
-                                rendered_pages = _bill_pdf_render_pages(pdf_bytes)
-                                for page_number, page_png in enumerate(rendered_pages, start=1):
-                                    st.image(page_png, caption=f"Bill page {page_number}", use_container_width=True)
-                                st.download_button("Download Original Bill PDF", pdf_bytes, file_name=os.path.basename(active_pdf_path), mime="application/pdf", key=f"crud_download_bill_pdf_{property_id}_{record_id}_inline")
-                            except Exception as exc:
-                                st.error(f"Unable to open linked bill PDF: {exc}")
+            for idx, (field, _) in enumerate(present_columns, start=1):
+                display = _cell_text(field, bill_row.get(field))
+                _cls = ("right" if field in _right_cols else "") + (" money" if (is_bills and field == "total_amount") else "") + _alt_cls
+                if field in _badge_cols and display != "—":
+                    _tone = _badge_tone.get(display.strip().lower(), "mute")
+                    _inner = f'<span class="bill-badge {_tone}">{html.escape(display)}</span>'
+                else:
+                    _inner = html.escape(display)
+                with row_cols[idx]:
+                    st.markdown(f'<div class="bill-grid-cell {_cls}" title="{html.escape(display)}">{_inner}</div>', unsafe_allow_html=True)
 
-        pager_cols = st.columns([1, 2, 1])
-        with pager_cols[0]:
-            if st.button("← Previous", disabled=current_page <= 1, key=f"bill_prev_{property_id}"):
-                st.session_state[bill_page_key] = current_page - 1
-                st.rerun(scope="fragment")
-        with pager_cols[1]:
-            st.markdown(f"<div style='text-align:center;padding:.45rem 0;color:#526A80'>Page <b>{current_page}</b> of <b>{total_pages}</b> · {total_bill_rows} bills</div>", unsafe_allow_html=True)
-        with pager_cols[2]:
-            if st.button("Next →", disabled=current_page >= total_pages, key=f"bill_next_{property_id}"):
-                st.session_state[bill_page_key] = current_page + 1
-                st.rerun(scope="fragment")
-
-    else:
-        with st.container(key=grid_key):
-            header = st.columns([1] * len(visible) + ([0.42, 0.32, 0.32] if has_pdf_action else [0.32, 0.32]), gap=0)
-            for idx, col_name in enumerate(visible):
-                label = " ".join(part[:1].upper() + part[1:] for part in col_name.replace("_", " ").split())
-                with header[idx]:
-                    st.markdown(
-                        f'<div class="crud-inline-header" title="{html.escape(label, quote=True)}">{html.escape(label)}</div>',
-                        unsafe_allow_html=True,
-                    )
-            if has_pdf_action:
-                with header[-3]:
-                    st.markdown('<div class="crud-inline-header">Bill PDF</div>', unsafe_allow_html=True)
-            with header[-2]:
-                st.markdown('<div class="crud-inline-header">Edit</div>', unsafe_allow_html=True)
-            with header[-1]:
-                st.markdown('<div class="crud-inline-header">Delete</div>', unsafe_allow_html=True)
-
-            for _, record in rows.iterrows():
-                record_id = str(record[key_col])
-                cells = st.columns([1] * len(visible) + ([0.42, 0.32, 0.32] if has_pdf_action else [0.32, 0.32]), gap=0)
-                for idx, col_name in enumerate(visible):
-                    raw_value = record.get(col_name)
-                    if pd.isna(raw_value):
-                        display_value = "—"
-                    elif isinstance(raw_value, pd.Timestamp):
-                        display_value = raw_value.strftime("%Y-%m-%d")
-                    else:
-                        display_value = str(raw_value)
-                    with cells[idx]:
-                        st.markdown(
-                            f'<div class="crud-inline-cell" title="{html.escape(display_value, quote=True)}">{html.escape(display_value)}</div>',
-                            unsafe_allow_html=True,
-                        )
+            with row_cols[-1]:
+                action_cols = st.columns(3 if has_pdf_action else 2, gap=0)
+                pos = 0
+                linked_pdf = ""
                 if has_pdf_action:
-                    with cells[-3]:
-                        linked_pdf = bill_pdf_paths.get(str(record.get("energy_bill_id", "")), "") if entity == "bill_lines" else bill_pdf_paths.get(record_id, "")
-                        if linked_pdf:
-                            if st.button("📄", key=f"crud_view_bill_pdf_{property_id}_{record_id}", help="View original bill PDF", use_container_width=True):
-                                st.session_state[f"crud_active_bill_pdf_{property_id}"] = linked_pdf
-                        else:
-                            st.markdown('<div class="crud-inline-cell" title="No PDF linked">—</div>', unsafe_allow_html=True)
-                with cells[-2]:
-                    if st.button(
-                        "✏️", key=f"crud_edit_row_{entity}_{property_id}_{record_id}",
-                        help="Edit this row", use_container_width=True,
-                    ):
+                    linked_pdf = (bill_pdf_paths.get(str(bill_row.get("energy_bill_id", "")), "")
+                                  if entity == "bill_lines" else bill_pdf_paths.get(record_id, ""))
+                    with action_cols[pos]:
+                        if st.button("PDF", key=f"crud_view_bill_pdf_{property_id}_{record_id}", help="View original bill PDF",
+                                     disabled=not bool(linked_pdf), use_container_width=True):
+                            st.session_state[f"crud_active_bill_pdf_{property_id}"] = linked_pdf
+                            st.session_state[f"crud_active_bill_pdf_rec_{property_id}"] = record_id
+                            st.rerun(scope="fragment")
+                    pos += 1
+                with action_cols[pos]:
+                    if st.button("Edit", key=f"crud_edit_row_{entity}_{property_id}_{record_id}", help=f"Edit this {noun.lower()}", use_container_width=True):
                         st.session_state[active_edit_key] = record_id
                         st.session_state.pop(active_delete_key, None)
-                with cells[-1]:
-                    if st.button(
-                        "🗑️", key=f"crud_delete_row_{entity}_{property_id}_{record_id}",
-                        help="Delete this row", use_container_width=True,
-                    ):
+                        st.rerun(scope="fragment")
+                with action_cols[pos + 1]:
+                    if st.button("Delete", key=f"crud_delete_row_{entity}_{property_id}_{record_id}", help=f"Delete this {noun.lower()}", use_container_width=True):
                         st.session_state[active_delete_key] = record_id
                         st.session_state.pop(active_edit_key, None)
+                        st.rerun(scope="fragment")
 
-
-    if has_pdf_action and entity != "bills":
-        active_pdf_path = st.session_state.get(f"crud_active_bill_pdf_{property_id}")
-        if active_pdf_path:
-            st.markdown("**Original Bill PDF**")
-            try:
-                pdf_response = _bill_volume_client().files.download(file_path=active_pdf_path)
-                pdf_stream = pdf_response.contents
-                pdf_bytes = pdf_stream.read() if hasattr(pdf_stream, "read") else bytes(pdf_stream)
-                pdf_encoded = base64.b64encode(pdf_bytes).decode("ascii")
-                st.components.v1.html(
-                    f'<iframe src="data:application/pdf;base64,{pdf_encoded}" width="100%" height="680" style="border:1px solid #D5DEE8;border-radius:8px;" type="application/pdf"></iframe>',
-                    height=700, scrolling=True,
-                )
-                st.download_button("Download Original Bill PDF", pdf_bytes, file_name=os.path.basename(active_pdf_path), mime="application/pdf", key=f"crud_download_bill_pdf_{property_id}")
-            except Exception as exc:
-                st.error(f"Unable to open linked bill PDF: {exc}")
-
-    active_edit = st.session_state.get(active_edit_key)
-    active_delete = st.session_state.get(active_delete_key)
-    active_id = active_edit or active_delete
-    if active_id and entity != "bills":
-        matching = rows[rows[key_col].astype(str) == str(active_id)]
-        if matching.empty:
-            st.session_state.pop(active_edit_key, None)
-            st.session_state.pop(active_delete_key, None)
-            st.warning("The selected record is no longer available. Refresh the table and try again.")
-            return
-        record = matching.iloc[0]
-
-        if active_edit:
-            with st.container(border=True):
-                st.markdown(
-                    f'<div style="display:block;width:100%;box-sizing:border-box;padding:10px 12px;margin-bottom:10px;background:#F7F9FC;border-bottom:1px solid #DCE6EF;border-radius:6px;font-size:14px;font-weight:700;line-height:1.4;white-space:normal;overflow-wrap:anywhere;">Edit {html.escape(title.rstrip("s"))} — {html.escape(str(active_id))}</div>',
-                    unsafe_allow_html=True,
-                )
-                with st.form(f"crud_edit_{entity}_{property_id}_{active_id}"):
-                    values = {}
-                    for col in editable:
-                        name, dtype = col["name"], col["type"]
-                        label = name.replace("_", " ").title()
-                        current_value = record.get(name)
-                        if name in rels:
-                            options = get_crud_choices(entity, name, property_id)
-                            option_ids = [x[0] for x in options]
-                            current_id = str(current_value) if pd.notna(current_value) else ""
-                            if current_id and current_id not in option_ids:
-                                options = [(current_id, current_id)] + options
-                            options = [("", "— None —")] + options
-                            idx = next((i for i, x in enumerate(options) if x[0] == current_id), 0)
-                            chosen = st.selectbox(
-                                label, options, index=idx, format_func=lambda x: x[1],
-                                key=f"crud_edit_{entity}_{name}_{active_id}",
-                            )
-                            values[name] = chosen[0] or None
-                        elif dtype == "boolean":
-                            values[name] = st.checkbox(
-                                label,
-                                value=bool(current_value) if pd.notna(current_value) else False,
-                                key=f"crud_edit_{entity}_{name}_{active_id}",
-                            )
-                        else:
-                            default = "" if pd.isna(current_value) else str(current_value)
-                            values[name] = st.text_input(
-                                label, value=default,
-                                key=f"crud_edit_{entity}_{name}_{active_id}",
-                            )
-                    c1, c2 = st.columns(2)
-                    with c1:
-                        submitted = st.form_submit_button(
-                            "Save Changes", type="primary", use_container_width=True
-                        )
-                    with c2:
-                        cancel = st.form_submit_button("Cancel", use_container_width=True)
-                    if submitted:
-                        try:
-                            save_crud_record(entity, values, str(active_id))
-                            st.session_state.pop(active_edit_key, None)
-                            clear_property_crud_cache()
-                            st.success("Record updated.")
-                            st.rerun()
-                        except DataAccessError as exc:
-                            st.error(f"Update blocked: {exc}")
-                    elif cancel:
+            # Render the selected action panel directly beneath this row.
+            if str(st.session_state.get(active_edit_key, "")) == record_id:
+                with st.container(border=True):
+                    _t, _c = st.columns([6, 1])
+                    _t.markdown(f'<div class="bill-panel-title">Edit {html.escape(noun)} — {html.escape(record_label)}</div>', unsafe_allow_html=True)
+                    if _c.button("✕ Close", key=f"crud_close_edit_{entity}_{property_id}_{record_id}", use_container_width=True):
                         st.session_state.pop(active_edit_key, None)
                         st.rerun(scope="fragment")
+                    _edit_box = st.expander("Minimize / expand edit form", expanded=True)
+                    with _edit_box, st.form(f"crud_edit_{entity}_{property_id}_{record_id}_inline"):
+                        values = {}
+                        for col in editable:
+                            name, dtype = col["name"], col["type"]
+                            label = name.replace("_", " ").title()
+                            current_value = bill_row.get(name)
+                            if name in rels:
+                                options = get_crud_choices(entity, name, property_id)
+                                option_ids = [x[0] for x in options]
+                                current_id = str(current_value) if pd.notna(current_value) else ""
+                                if current_id and current_id not in option_ids:
+                                    options = [(current_id, current_id)] + options
+                                options = [("", "— None —")] + options
+                                idx = next((i for i, x in enumerate(options) if x[0] == current_id), 0)
+                                chosen = st.selectbox(label, options, index=idx, format_func=lambda x: x[1], key=f"crud_edit_{entity}_{name}_{record_id}_inline")
+                                values[name] = chosen[0] or None
+                            elif dtype == "boolean":
+                                values[name] = st.checkbox(label, value=bool(current_value) if pd.notna(current_value) else False, key=f"crud_edit_{entity}_{name}_{record_id}_inline")
+                            else:
+                                default = "" if pd.isna(current_value) else str(current_value)
+                                values[name] = st.text_input(label, value=default, key=f"crud_edit_{entity}_{name}_{record_id}_inline")
+                        save_col, cancel_col = st.columns(2)
+                        with save_col:
+                            submitted = st.form_submit_button("Save Changes", type="primary", use_container_width=True)
+                        with cancel_col:
+                            cancel = st.form_submit_button("Cancel", use_container_width=True)
+                        if submitted:
+                            try:
+                                save_crud_record(entity, values, record_id)
+                                st.session_state.pop(active_edit_key, None)
+                                clear_property_crud_cache()
+                                st.success(f"{noun} updated.")
+                                st.rerun()
+                            except DataAccessError as exc:
+                                st.error(f"Update blocked: {exc}")
+                        elif cancel:
+                            st.session_state.pop(active_edit_key, None)
+                            st.rerun(scope="fragment")
 
-        if active_delete:
-            with st.container(border=True):
-                st.warning(f"Delete this {title.rstrip('s')} record? This cannot be undone.")
-                c1, c2 = st.columns(2)
-                with c1:
-                    if st.button(
-                        "Confirm Delete", key=f"crud_confirm_delete_{entity}_{active_id}",
-                        type="primary", use_container_width=True,
-                    ):
-                        try:
-                            delete_crud_record(entity, str(active_id))
+            if str(st.session_state.get(active_delete_key, "")) == record_id:
+                with st.container(border=True):
+                    st.warning(f"Delete {noun.lower()} {record_label}? This cannot be undone.")
+                    confirm_col, cancel_col = st.columns(2)
+                    with confirm_col:
+                        if st.button("Confirm Delete", key=f"crud_confirm_delete_{entity}_{record_id}_inline", type="primary", use_container_width=True):
+                            try:
+                                delete_crud_record(entity, record_id)
+                                st.session_state.pop(active_delete_key, None)
+                                clear_property_crud_cache()
+                                st.success(f"{noun} deleted.")
+                                st.rerun()
+                            except DataAccessError as exc:
+                                st.error(f"Deletion blocked: {exc}")
+                    with cancel_col:
+                        if st.button("Cancel", key=f"crud_cancel_delete_{entity}_{record_id}_inline", use_container_width=True):
                             st.session_state.pop(active_delete_key, None)
-                            clear_property_crud_cache()
-                            st.success("Record deleted.")
-                            st.rerun()
-                        except DataAccessError as exc:
-                            st.error(f"Deletion blocked: {exc}")
-                with c2:
-                    if st.button(
-                        "Cancel", key=f"crud_cancel_delete_{entity}_{active_id}",
-                        use_container_width=True,
-                    ):
-                        st.session_state.pop(active_delete_key, None)
-                        st.rerun(scope="fragment")
+                            st.rerun(scope="fragment")
 
+            active_pdf_path = st.session_state.get(f"crud_active_bill_pdf_{property_id}")
+            active_pdf_rec = st.session_state.get(f"crud_active_bill_pdf_rec_{property_id}")
+            if (has_pdf_action and active_pdf_path and linked_pdf and active_pdf_path == linked_pdf
+                    and (active_pdf_rec is None or str(active_pdf_rec) == record_id)):
+                with st.container(border=True):
+                    _t, _c = st.columns([6, 1])
+                    _t.markdown(f'<div class="bill-panel-title">Original Bill PDF — {html.escape(record_label)}</div>', unsafe_allow_html=True)
+                    if _c.button("✕ Close", key=f"crud_close_bill_pdf_{property_id}_{record_id}", use_container_width=True):
+                        st.session_state.pop(f"crud_active_bill_pdf_{property_id}", None)
+                        st.session_state.pop(f"crud_active_bill_pdf_rec_{property_id}", None)
+                        st.rerun(scope="fragment")
+                    with st.expander("Minimize / expand bill PDF", expanded=True):
+                        try:
+                            pdf_response = _bill_volume_client().files.download(file_path=active_pdf_path)
+                            pdf_stream = pdf_response.contents
+                            pdf_bytes = pdf_stream.read() if hasattr(pdf_stream, "read") else bytes(pdf_stream)
+                            # Render PDF pages as images to avoid Edge blocking PDF iframes
+                            # embedded inside Streamlit's sandboxed component frame.
+                            rendered_pages = _bill_pdf_render_pages(pdf_bytes)
+                            for page_number, page_png in enumerate(rendered_pages, start=1):
+                                st.image(page_png, caption=f"Bill page {page_number}", use_container_width=True)
+                            st.download_button("Download Original Bill PDF", pdf_bytes, file_name=os.path.basename(active_pdf_path), mime="application/pdf", key=f"crud_download_bill_pdf_{property_id}_{record_id}_inline")
+                        except Exception as exc:
+                            st.error(f"Unable to open linked bill PDF: {exc}")
+
+    pager_cols = st.columns([1, 2, 1])
+    with pager_cols[0]:
+        if st.button("← Previous", disabled=current_page <= 1, key=f"crud_prev_{entity}_{property_id}"):
+            st.session_state[page_key] = current_page - 1
+            st.rerun(scope="fragment")
+    with pager_cols[1]:
+        st.markdown(f"<div style='text-align:center;padding:.45rem 0;color:#526A80'>Page <b>{current_page}</b> of <b>{total_pages}</b> · {total_rows} {html.escape(title.lower())}</div>", unsafe_allow_html=True)
+    with pager_cols[2]:
+        if st.button("Next →", disabled=current_page >= total_pages, key=f"crud_next_{entity}_{property_id}"):
+            st.session_state[page_key] = current_page + 1
+            st.rerun(scope="fragment")
 
 def fmt_k(v, digits=2):
     """Display values >= 1,000 in thousands (K), with two decimals."""
