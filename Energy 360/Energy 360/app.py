@@ -1986,7 +1986,7 @@ def render_utility_bar():
 
 _HERO_FINAL_CSS = """<style>
 /* Final overrides (injected last): flush header at the very top, one header style on every page. */
-[data-testid="stMainBlockContainer"] > [data-testid="stVerticalBlock"] > *:has(style):not(:has(.hero-banner)) { display: none !important; }
+[data-testid="stMainBlockContainer"] > [data-testid="stVerticalBlock"] > [data-testid="stElementContainer"]:has(> [data-testid="stMarkdown"] style):not(:has(.hero-banner)) { display: none !important; }
 [data-testid="stMainBlockContainer"] > [data-testid="stVerticalBlock"] { gap: 0.9rem; }
 [data-testid="stMainBlockContainer"] > [data-testid="stVerticalBlock"] > *:has(.hero-banner) { margin-bottom: 0.25rem; }
 .hero-banner { margin-top: 0 !important; }
