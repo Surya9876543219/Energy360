@@ -1903,8 +1903,8 @@ def fmt_usd(v):
     return "$" + amount
 
 def page_heading(title, subtitle):
-    st.title(title)
-    st.caption(subtitle)
+    """The hero banner (render_hero) is the single page header on every page; kept for call-site compatibility."""
+    return None
 
 def metric_row(items):
     cols = st.columns(len(items))
@@ -1984,6 +1984,39 @@ def render_utility_bar():
     </div>
     """, unsafe_allow_html=True)
 
+_HERO_FINAL_CSS = """<style>
+/* Final overrides (injected last): flush header at the very top, one header style on every page. */
+[data-testid="stMainBlockContainer"] > [data-testid="stVerticalBlock"] > *:has(style):not(:has(.hero-banner)) { display: none !important; }
+[data-testid="stMainBlockContainer"] > [data-testid="stVerticalBlock"] { gap: 0.9rem; }
+[data-testid="stMainBlockContainer"] > [data-testid="stVerticalBlock"] > *:has(.hero-banner) { margin-bottom: 0.25rem; }
+.hero-banner { margin-top: 0 !important; }
+/* Sidebar collapse / expand: grey arrow only, no box. */
+button[data-testid="stExpandSidebarButton"],
+[data-testid="stSidebarCollapseButton"] button,
+[data-testid="stSidebarExpandButton"] button,
+[data-testid="stSidebarCollapsedControl"] button,
+button[aria-label*="sidebar" i],
+button[title*="sidebar" i] {
+    background: transparent !important; border: 0 !important; box-shadow: none !important;
+    border-radius: 0 !important; color: #8A97A8 !important;
+    width: 32px !important; height: 32px !important; min-width: 32px !important; min-height: 32px !important;
+}
+button[data-testid="stExpandSidebarButton"] *,
+[data-testid="stSidebarCollapseButton"] button *,
+[data-testid="stSidebarExpandButton"] button *,
+[data-testid="stSidebarCollapsedControl"] button *,
+button[aria-label*="sidebar" i] *, button[title*="sidebar" i] * { color: #8A97A8 !important; }
+button[data-testid="stExpandSidebarButton"] svg, button[data-testid="stExpandSidebarButton"] svg *,
+[data-testid="stSidebarCollapseButton"] button svg, [data-testid="stSidebarCollapseButton"] button svg *,
+[data-testid="stSidebarExpandButton"] button svg, [data-testid="stSidebarExpandButton"] button svg *,
+[data-testid="stSidebarCollapsedControl"] button svg, [data-testid="stSidebarCollapsedControl"] button svg * { stroke: #8A97A8 !important; fill: none !important; }
+button[data-testid="stExpandSidebarButton"]:hover, [data-testid="stSidebarCollapseButton"] button:hover,
+button[aria-label*="sidebar" i]:hover { background: transparent !important; }
+button[data-testid="stExpandSidebarButton"]:hover *, [data-testid="stSidebarCollapseButton"] button:hover *,
+button[aria-label*="sidebar" i]:hover * { color: #C2CCD9 !important; }
+</style>"""
+
+
 def render_hero(page):
     page_subtitles = {
         "Executive Dashboard": "United States energy generation, consumption, grid, asset and sustainability performance.",
@@ -1993,6 +2026,7 @@ def render_hero(page):
         "Property Energy Management": "Explore property-level energy usage, meters, utility accounts, suppliers, rates, contracts and procurement.",
         "Energy Compliance": "Track property energy, water and emissions performance against applicable building benchmarking and performance requirements.",
         "Budgets / Savings": "Compare approved property energy budgets with actual costs and monitor planned and realized savings initiatives.",
+        "Contract Portfolio": "Complete contract register across all properties and meters, with duration and expiry monitoring.",
         "Asset Management": "Monitor energy assets, operational health, performance and maintenance indicators.",
         "Forecasting & Analytics": "Explore energy trends, historical performance and analytical insights for better planning.",
         "Sustainability": "Track carbon emissions, clean energy contribution and sustainability performance.",
@@ -2002,6 +2036,7 @@ def render_hero(page):
     }
     subtitle = page_subtitles.get(page, page_subtitles["Executive Dashboard"])
     st.markdown(
+        _HERO_FINAL_CSS +
         f'<div class="hero-banner"><div class="hero-content">'
         f'<div class="hero-title">{page}</div>'
         f'<div class="hero-subtitle">{subtitle}</div>'
