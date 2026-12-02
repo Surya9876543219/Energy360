@@ -1553,8 +1553,21 @@ def render_crud_entity(entity, title, property_id):
         ]
         _w = {}
         first_label = "Record"
+        # Compact view: skip audit/system columns and the (constant) property id; the full record
+        # is always available from the details popup and the edit form.
+        _skip = {"created_at", "updated_at", "ingestion_timestamp", "property_id"}
+        _candidates = [(c, l) for c, l in present_columns if c not in _skip and not c.startswith("source_")]
+        _compact = _candidates[:5]
+        _status = next(((c, l) for c, l in _candidates if "status" in c.lower()), None)
+        if _status and _status not in _compact:
+            _compact = _compact[:4] + [_status]
+        if len(present_columns) > len(_compact):
+            _show_all = st.toggle(
+                f"Show all columns ({len(present_columns)})", key=f"crud_allcols_{entity}_{property_id}",
+                help="Off: key columns only (full details are in the first column's popup). On: every column, scroll sideways.")
+            if not _show_all:
+                present_columns = _compact
     _actions_weight = 2.9 if has_pdf_action else 2.0
-    column_weights = [1.9] + [_w.get(k, 1.2) for k, _ in present_columns] + [_actions_weight]
 
     _numeric_cols = {c for c in rows.columns
                      if pd.api.types.is_numeric_dtype(rows[c]) and not pd.api.types.is_bool_dtype(rows[c])}
@@ -1571,7 +1584,12 @@ def render_crud_entity(entity, title, property_id):
 
     _table_key = f"bill_table_{entity}_{property_id}"
     _n_data = len(present_columns)
-    _wide = _n_data > 6
+    _wide = (not is_bills) and _n_data > 6
+    # Layout order. In wide tables Actions sits right after the first column so it never scrolls away.
+    _layout = (["record"] + (["actions"] if _wide else [])
+               + [k for k, _ in present_columns] + ([] if _wide else ["actions"]))
+    column_weights = [
+        1.9 if t == "record" else (_actions_weight if t == "actions" else _w.get(t, 1.2)) for t in _layout]
     if _wide:
         _table_key += "_wide"
         _min_px = 150 * (_n_data + 1) + 280
@@ -1580,15 +1598,6 @@ def render_crud_entity(entity, title, property_id):
           .st-key-{_table_key} {{ overflow: auto !important; max-height: 72vh; border: 1px solid #E3EAF1; border-radius: 10px; }}
           .st-key-{_table_key} > * {{ min-width: {_min_px}px; }}
           .st-key-{_table_key} > *:has(.bill-grid-header) {{ border-radius: 0; }}
-          /* Keep the Actions column visible while scrolling sideways. */
-          .st-key-{_table_key} div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) > div:last-child,
-          .st-key-{_table_key} div[data-testid="stHorizontalBlock"]:has(.bill-grid-header) > div:last-child {{
-            position: sticky; right: 0; z-index: 6; background: #FFFFFF;
-            box-shadow: -8px 0 8px -8px rgba(23,50,77,.25);
-          }}
-          .st-key-{_table_key} div[data-testid="stHorizontalBlock"]:has(.bill-grid-header) > div:last-child {{ background: #EEF3F8; }}
-          .st-key-{_table_key} div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell.alt) > div:last-child {{ background: #F8FAFC; }}
-          .st-key-{_table_key} div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell):hover > div:last-child {{ background: #EEF6FB; }}
         </style>
         """, unsafe_allow_html=True)
 
@@ -1625,7 +1634,7 @@ def render_crud_entity(entity, title, property_id):
       .bill-grid-header {
         height: 46px; box-sizing: border-box; display: flex; align-items: center;
         padding: 0 12px; color: #17324D; font-size: 11px; font-weight: 750;
-        letter-spacing: .03em; text-transform: uppercase; white-space: nowrap;
+        letter-spacing: .03em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
       }
       .bill-grid-header.right { justify-content: flex-end; }
       .bill-grid-header.center { justify-content: center; }
@@ -1707,12 +1716,12 @@ def render_crud_entity(entity, title, property_id):
 
     with st.container(key=_table_key):
         header_cols = st.columns(column_weights, gap=0)
-        header_labels = [first_label] + [lbl for _, lbl in present_columns] + ["Actions"]
-        _hdr_keys = [None] + [k for k, _ in present_columns] + [None]
-        for idx, label in enumerate(header_labels):
-            _cls = "right" if _hdr_keys[idx] in _right_cols else ("center" if label == "Actions" else "")
+        _lbl_by_key = dict(present_columns)
+        for idx, tag in enumerate(_layout):
+            label = first_label if tag == "record" else ("Actions" if tag == "actions" else _lbl_by_key[tag])
+            _cls = "right" if tag in _right_cols else ("center" if tag == "actions" else "")
             with header_cols[idx]:
-                st.markdown(f'<div class="bill-grid-header {_cls}">{html.escape(label)}</div>', unsafe_allow_html=True)
+                st.markdown(f'<div class="bill-grid-header {_cls}" title="{html.escape(label)}">{html.escape(label)}</div>', unsafe_allow_html=True)
 
         for _row_pos, (_, bill_row) in enumerate(page_rows.iterrows()):
             record_id = str(bill_row[key_col])
@@ -1734,7 +1743,9 @@ def render_crud_entity(entity, title, property_id):
                     if has_pdf_action:
                         st.caption("Use the PDF action in this row to open the original document.")
 
-            for idx, (field, _) in enumerate(present_columns, start=1):
+            for idx, field in enumerate(_layout):
+                if field in ("record", "actions"):
+                    continue
                 display = _cell_text(field, bill_row.get(field))
                 _cls = ("right" if field in _right_cols else "") + (" money" if (is_bills and field == "total_amount") else "") + _alt_cls
                 if field in _badge_cols and display != "—":
@@ -1745,7 +1756,7 @@ def render_crud_entity(entity, title, property_id):
                 with row_cols[idx]:
                     st.markdown(f'<div class="bill-grid-cell {_cls}" title="{html.escape(display)}">{_inner}</div>', unsafe_allow_html=True)
 
-            with row_cols[-1]:
+            with row_cols[_layout.index("actions")]:
                 action_cols = st.columns(3 if has_pdf_action else 2, gap=0)
                 pos = 0
                 linked_pdf = ""
