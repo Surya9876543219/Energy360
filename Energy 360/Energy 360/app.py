@@ -1538,14 +1538,18 @@ def render_crud_entity(entity, title, property_id):
 
         st.markdown("""
         <style>
-          /* Make the complete Streamlit header row sticky, not the short-lived
-             Markdown cell inside each column. Its parent spans the bill table. */
-          div[data-testid="stHorizontalBlock"]:has(.bill-grid-header) {
+          /* Stick each header column independently. Streamlit's horizontal
+             block itself is not a reliable sticky scroll container. */
+          div[data-testid="column"]:has(.bill-grid-header) {
             position: sticky !important;
             top: 0 !important;
+            align-self: flex-start !important;
             z-index: 9999 !important;
             background: #F1F5F9 !important;
-            isolation: isolate;
+          }
+          div[data-testid="column"]:has(.bill-grid-header) .bill-grid-header {
+            position: relative;
+            z-index: 10000;
           }
           .bill-grid-header { position:relative; z-index:1; background:#F1F5F9; box-shadow:0 2px 3px rgba(23,50,77,.08); border-top:1px solid #D5DFE9; border-bottom:1px solid #D5DFE9; border-left:1px solid #D5DFE9; padding:11px 9px; min-height:42px; box-sizing:border-box; color:#17324D; font-size:12px; font-weight:750; white-space:nowrap; }
           .bill-grid-cell { background:#FFFFFF; border-left:1px solid #DCE4EC; border-bottom:1px solid #DCE4EC; padding:10px 9px; min-height:43px; box-sizing:border-box; color:#17324D; font-size:12px; display:flex; align-items:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
