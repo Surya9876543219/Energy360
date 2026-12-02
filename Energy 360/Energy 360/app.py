@@ -1534,31 +1534,88 @@ def render_crud_entity(entity, title, property_id):
             ("payment_status", "Payment Status"), ("bill_status", "Bill Status"),
         ]
         present_columns = [(key, label) for key, label in bill_columns if key in rows.columns]
-        column_weights = [1.55] + [1.0] * len(present_columns) + [2.25]
+        _w = {"due_date": 1.0, "utility_account_id": 1.7, "vendor_id": 1.5,
+              "total_amount": 1.1, "payment_status": 1.15, "bill_status": 1.15}
+        column_weights = [1.9] + [_w.get(k, 1.0) for k, _ in present_columns] + [2.4]
+        _right_cols = {"total_amount"}
+        _badge_cols = {"payment_status", "bill_status"}
+        _badge_tone = {
+            "paid": "ok", "posted": "ok", "approved": "ok", "complete": "ok", "completed": "ok",
+            "unpaid": "warn", "pending": "warn", "partial": "warn", "partially paid": "warn", "received": "info",
+            "overdue": "bad", "disputed": "bad", "rejected": "bad", "void": "mute", "voided": "mute", "cancelled": "mute",
+        }
 
         st.markdown("""
         <style>
           /* Sticky header row inside the dedicated bill-table scroll container. */
           div[data-testid="stHorizontalBlock"]:has(.bill-grid-header) {
-            position: sticky !important;
-            top: 0 !important;
-            z-index: 10000 !important;
-            background: #F1F5F9 !important;
+            position: sticky !important; top: 0 !important; z-index: 10000 !important;
+            background: #EEF3F8 !important; gap: 0 !important; align-items: stretch !important;
+            border-radius: 10px 10px 0 0; overflow: hidden;
+            box-shadow: 0 1px 0 #D5DFE9, 0 3px 6px rgba(23,50,77,.06);
           }
-          .bill-grid-header { position:relative; z-index:1; background:#F1F5F9; box-shadow:0 2px 3px rgba(23,50,77,.08); border-top:1px solid #D5DFE9; border-bottom:1px solid #D5DFE9; border-left:1px solid #D5DFE9; padding:11px 9px; min-height:42px; box-sizing:border-box; color:#17324D; font-size:12px; font-weight:750; white-space:nowrap; }
-          .bill-grid-cell { background:#FFFFFF; border-left:1px solid #DCE4EC; border-bottom:1px solid #DCE4EC; padding:10px 9px; min-height:43px; box-sizing:border-box; color:#17324D; font-size:12px; display:flex; align-items:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-          .bill-grid-header:last-child { border-right:1px solid #D5DFE9; }
-          .bill-grid-actions button { min-height:32px!important; padding:0.25rem 0.35rem!important; font-size:11px!important; white-space:nowrap!important; }
-          .bill-grid-actions [data-testid="stPopover"] > button { min-height:32px!important; padding:0.25rem 0.35rem!important; font-size:11px!important; }
+          div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) {
+            gap: 0 !important; align-items: stretch !important;
+            border-bottom: 1px solid #E3EAF1; transition: background .12s ease;
+          }
+          div[data-testid="stHorizontalBlock"]:has(.bill-row-alt) { background: #F8FAFC; }
+          div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell):hover { background: #EEF6FB; }
+          div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) > div,
+          div[data-testid="stHorizontalBlock"]:has(.bill-grid-header) > div {
+            display: flex; flex-direction: column; justify-content: center; min-width: 0;
+          }
+          div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) [data-testid="stElementContainer"],
+          div[data-testid="stHorizontalBlock"]:has(.bill-grid-header) [data-testid="stElementContainer"] { width: 100%; }
+          .bill-grid-header {
+            height: 46px; box-sizing: border-box; display: flex; align-items: center;
+            padding: 0 12px; color: #17324D; font-size: 11.5px; font-weight: 750;
+            letter-spacing: .04em; text-transform: uppercase; white-space: nowrap;
+          }
+          .bill-grid-header.right { justify-content: flex-end; }
+          .bill-grid-header.center { justify-content: center; }
+          .bill-grid-cell {
+            height: 52px; box-sizing: border-box; display: flex; align-items: center;
+            padding: 0 12px; color: #1F2D3D; font-size: 13px;
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+            font-variant-numeric: tabular-nums;
+          }
+          .bill-grid-cell.right { justify-content: flex-end; font-weight: 650; }
+          .bill-badge {
+            display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px;
+            border-radius: 999px; font-size: 11.5px; font-weight: 650; line-height: 1.4;
+          }
+          .bill-badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+          .bill-badge.ok   { background: #E6F6EC; color: #17803D; }
+          .bill-badge.warn { background: #FFF3DC; color: #A4600A; }
+          .bill-badge.info { background: #E5F0FB; color: #1D5FA8; }
+          .bill-badge.bad  { background: #FDE8E8; color: #B42318; }
+          .bill-badge.mute { background: #EEF1F4; color: #566474; }
+          .bill-row-alt { display: none; }
+          div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) [data-testid="stPopover"] > button,
+          div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) [data-testid="stButton"] button {
+            height: 34px !important; min-height: 34px !important; padding: 0 10px !important;
+            font-size: 12.5px !important; font-weight: 600; white-space: nowrap !important;
+            border: 1px solid #D5DEE8 !important; border-radius: 8px !important; background: #FFFFFF !important;
+            color: #17324D !important; box-shadow: none !important;
+          }
+          div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) [data-testid="stPopover"] { margin: 0 8px; width: calc(100% - 16px); }
+          div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) [data-testid="stPopover"] > button { justify-content: space-between; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px !important; }
+          div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) [data-testid="stButton"] button:hover:not(:disabled),
+          div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) [data-testid="stPopover"] > button:hover { border-color: #1996B5 !important; color: #0F6F8A !important; background: #F2FAFD !important; }
+          div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) [data-testid="stButton"] button:disabled { background: #F3F5F8 !important; color: #A3AEBB !important; }
+          div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) [data-testid="stHorizontalBlock"] { border-bottom: 0; background: transparent !important; gap: 6px !important; padding: 0 8px; align-items: center !important; }
+          div[data-testid="stHorizontalBlock"]:has(.bill-grid-cell) [data-testid="stHorizontalBlock"] > div { display: block; }
         </style>
         """, unsafe_allow_html=True)
 
         # A dedicated scroll surface makes sticky headers reliable in Streamlit.
         header_cols = st.columns(column_weights, gap=0)
         header_labels = ["Bill"] + [label for _, label in present_columns] + ["Actions"]
+        _hdr_keys = [None] + [k for k, _ in present_columns] + [None]
         for idx, label in enumerate(header_labels):
+            _cls = "right" if _hdr_keys[idx] in _right_cols else ("center" if label == "Actions" else "")
             with header_cols[idx]:
-                st.markdown(f'<div class="bill-grid-header">{html.escape(label)}</div>', unsafe_allow_html=True)
+                st.markdown(f'<div class="bill-grid-header {_cls}">{html.escape(label)}</div>', unsafe_allow_html=True)
 
         detail_columns = [
             ("bill_number", "Bill Number"), ("property_id", "Property"),
@@ -1574,12 +1631,15 @@ def render_crud_entity(entity, title, property_id):
             ("created_at", "Created At"),
         ]
 
-        for _, bill_row in page_rows.iterrows():
+        for _row_pos, (_, bill_row) in enumerate(page_rows.iterrows()):
             record_id = str(bill_row[key_col])
             bill_no = str(bill_row.get("bill_number", record_id))
             row_cols = st.columns(column_weights, gap=0)
+            _alt = '<span class="bill-row-alt"></span>' if _row_pos % 2 else ""
 
             with row_cols[0]:
+                if _alt:
+                    st.markdown(_alt, unsafe_allow_html=True)
                 with st.popover(record_id, use_container_width=True):
                     st.markdown(f"#### Bill Details — {html.escape(bill_no)}")
                     detail_cols = st.columns(2)
@@ -1595,8 +1655,19 @@ def render_crud_entity(entity, title, property_id):
             for idx, (field, _) in enumerate(present_columns, start=1):
                 value = bill_row.get(field)
                 display = "—" if pd.isna(value) else (value.strftime("%Y-%m-%d") if isinstance(value, pd.Timestamp) else str(value))
+                _cls = "right" if field in _right_cols else ""
+                if field in _right_cols and not pd.isna(value):
+                    try:
+                        display = f"${float(value):,.2f}"
+                    except (TypeError, ValueError):
+                        pass
+                if field in _badge_cols and display != "—":
+                    _tone = _badge_tone.get(display.strip().lower(), "mute")
+                    _inner = f'<span class="bill-badge {_tone}">{html.escape(display)}</span>'
+                else:
+                    _inner = html.escape(display)
                 with row_cols[idx]:
-                    st.markdown(f'<div class="bill-grid-cell">{html.escape(display)}</div>', unsafe_allow_html=True)
+                    st.markdown(f'<div class="bill-grid-cell {_cls}" title="{html.escape(display)}">{_inner}</div>', unsafe_allow_html=True)
 
             with row_cols[-1]:
                 action_cols = st.columns(3, gap=0)
