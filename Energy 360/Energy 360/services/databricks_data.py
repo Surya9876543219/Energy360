@@ -1,5 +1,9 @@
 import os
 import re
+import queue
+import threading
+from contextlib import contextmanager
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 import pandas as pd
 import numpy as np
@@ -16,7 +20,13 @@ class EnergyData:
     def __init__(self, catalog="energy", schema="energy"):
         self.catalog = self._identifier(catalog)
         self.schema = self._identifier(schema)
-        self.connection = None
+        # Small connection pool: the SQL connector is not safe to share across
+        # concurrent Streamlit sessions, and a pool lets independent queries run in parallel.
+        self._pool = queue.LifoQueue()
+        self._pool_lock = threading.Lock()
+        self._pool_created = 0
+        self._pool_max = max(1, int(os.getenv("ENERGY360_SQL_POOL_SIZE", "4")))
+        self._executor = ThreadPoolExecutor(max_workers=self._pool_max, thread_name_prefix="e360-sql")
         self._schema_cache = {}
 
     @staticmethod
@@ -25,9 +35,7 @@ class EnergyData:
             raise DataAccessError(f"Invalid SQL identifier: {value!r}")
         return value
 
-    def _connect(self):
-        if self.connection is not None:
-            return self.connection
+    def _new_connection(self):
         try:
             from databricks.sdk import WorkspaceClient
             from databricks import sql
@@ -48,42 +56,85 @@ class EnergyData:
                     "SQL Warehouse resource is not configured. Attach a SQL Warehouse to the app "
                     "and expose its warehouse ID, or set DATABRICKS_HTTP_PATH."
                 )
-            self.connection = sql.connect(
+            return sql.connect(
                 server_hostname=host,
                 http_path=http_path,
                 credentials_provider=lambda: w.config.authenticate,
             )
-            return self.connection
         except DataAccessError:
             raise
         except Exception as exc:
             raise DataAccessError(f"Databricks SQL connection failed: {exc}") from exc
 
-    def query(self, sql_text):
+    @contextmanager
+    def _borrow(self):
+        """Borrow a pooled connection; broken connections are discarded, healthy ones returned."""
+        conn = None
         try:
-            conn = self._connect()
-            with conn.cursor() as cur:
-                cur.execute(sql_text)
-                rows = cur.fetchall()
-                cols = [d[0] for d in cur.description] if cur.description else []
-            return pd.DataFrame(rows, columns=cols)
-        except DataAccessError:
+            conn = self._pool.get_nowait()
+        except queue.Empty:
+            with self._pool_lock:
+                can_create = self._pool_created < self._pool_max
+                if can_create:
+                    self._pool_created += 1
+            if can_create:
+                try:
+                    conn = self._new_connection()
+                except Exception:
+                    with self._pool_lock:
+                        self._pool_created -= 1
+                    raise
+            else:
+                conn = self._pool.get()
+        healthy = True
+        try:
+            yield conn
+        except Exception:
+            healthy = False
             raise
-        except Exception as exc:
-            self.connection = None
-            raise DataAccessError(f"SQL execution failed: {exc}") from exc
+        finally:
+            if healthy:
+                self._pool.put(conn)
+            else:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+                with self._pool_lock:
+                    self._pool_created -= 1
+
+    def query(self, sql_text):
+        """Run a read query. One automatic retry covers a connection that went stale."""
+        last_exc = None
+        for _attempt in range(2):
+            try:
+                with self._borrow() as conn:
+                    with conn.cursor() as cur:
+                        cur.execute(sql_text)
+                        rows = cur.fetchall()
+                        cols = [d[0] for d in cur.description] if cur.description else []
+                return pd.DataFrame(rows, columns=cols)
+            except DataAccessError:
+                raise
+            except Exception as exc:
+                last_exc = exc
+        raise DataAccessError(f"SQL execution failed: {last_exc}") from last_exc
+
+    def query_many(self, queries):
+        """Run independent read queries in parallel. queries: {name: sql}. Returns {name: DataFrame}."""
+        futures = {name: self._executor.submit(self.query, sql_text) for name, sql_text in queries.items()}
+        return {name: fut.result() for name, fut in futures.items()}
 
     def execute(self, sql_text):
-        """Execute a DML statement that does not return a result set."""
+        """Execute a DML statement that does not return a result set (never retried)."""
         try:
-            conn = self._connect()
-            with conn.cursor() as cur:
-                cur.execute(sql_text)
+            with self._borrow() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(sql_text)
             return True
         except DataAccessError:
             raise
         except Exception as exc:
-            self.connection = None
             raise DataAccessError(f"SQL execution failed: {exc}") from exc
 
     @property
@@ -137,7 +188,7 @@ class EnergyData:
         f_em=self._filters(start_date,end_date,state,"d","s")
         f_cost=self._filters(start_date,end_date,state,"d","s")
 
-        generation=self.query(f"""
+        _q_generation=(f"""
             SELECT g.generationid, g.datekey, CAST(d.date AS DATE) AS date,
                    g.plantkey, g.statekey, s.statename, g.sourcekey,
                    es.sourcename AS energysource, g.generation_mwh,
@@ -149,7 +200,7 @@ class EnergyData:
             LEFT JOIN {q}.dim_energy_source es ON g.sourcekey=es.sourcekey
             WHERE 1=1 {f_gen}
         """)
-        consumption=self.query(f"""
+        _q_consumption=(f"""
             SELECT c.consumptionid, c.datekey, CAST(d.date AS DATE) AS date,
                    c.statekey, COALESCE(c.statename,s.statename) AS statename,
                    c.consumersector, c.consumption_mwh, c.targetconsumption_mwh,
@@ -159,7 +210,7 @@ class EnergyData:
             LEFT JOIN {q}.dim_state s ON c.statekey=s.statekey
             WHERE 1=1 {f_cons}
         """)
-        grid=self.query(f"""
+        _q_grid=(f"""
             SELECT gp.gridrecordid, gp.datekey, CAST(d.date AS DATE) AS date,
                    gp.statekey, COALESCE(gp.statename,s.statename) AS statename,
                    gp.gridavailabilitypct, gp.transmissionlosspct,
@@ -169,8 +220,8 @@ class EnergyData:
             LEFT JOIN {q}.dim_state s ON gp.statekey=s.statekey
             WHERE 1=1 {f_grid}
         """)
-        capacity=self.query(f"SELECT plantkey, installedcapacitymw FROM {q}.dim_power_plant WHERE plantstatus IS NULL OR LOWER(plantstatus) NOT IN ('retired','decommissioned')")
-        emissions=self.query(f"""
+        _q_capacity=(f"SELECT plantkey, installedcapacitymw FROM {q}.dim_power_plant WHERE plantstatus IS NULL OR LOWER(plantstatus) NOT IN ('retired','decommissioned')")
+        _q_emissions=(f"""
             SELECT e.emissionrecordid,e.datekey,CAST(d.date AS DATE) AS date,e.statekey,
                    COALESCE(e.energysource,es.sourcename) AS energysource,
                    e.energygenerated_mwh,e.emissionfactor_tco2e_per_mwh,
@@ -181,7 +232,7 @@ class EnergyData:
             LEFT JOIN {q}.dim_energy_source es ON e.sourcekey=es.sourcekey
             WHERE 1=1 {f_em}
         """)
-        costs=self.query(f"""
+        _q_costs=(f"""
             SELECT c.costrecordid,c.datekey,CAST(d.date AS DATE) AS date,c.statekey,
                    COALESCE(c.energysource,es.sourcename) AS energysource,
                    c.energypurchased_mwh,c.unitcost_inr_per_mwh,c.totalcost_inr,
@@ -192,6 +243,13 @@ class EnergyData:
             LEFT JOIN {q}.dim_energy_source es ON c.sourcekey=es.sourcekey
             WHERE 1=1 {f_cost}
         """)
+        _res = self.query_many({
+            "generation": _q_generation, "consumption": _q_consumption, "grid": _q_grid,
+            "capacity": _q_capacity, "emissions": _q_emissions, "costs": _q_costs,
+            "coords": f"SELECT statekey,latitude,longitude FROM {q}.dim_state",
+        })
+        generation, consumption, grid = _res["generation"], _res["consumption"], _res["grid"]
+        capacity, emissions, costs = _res["capacity"], _res["emissions"], _res["costs"]
         # Aggregate trends after loading filtered fact records. The fact date is joined using datekey.
         trend_gen = generation.groupby("date",as_index=False)["generation_mwh"].sum() if not generation.empty else pd.DataFrame(columns=["date","generation_mwh"])
         trend_cons = consumption.groupby("date",as_index=False)["consumption_mwh"].sum() if not consumption.empty else pd.DataFrame(columns=["date","consumption_mwh"])
@@ -199,7 +257,7 @@ class EnergyData:
         by_source = generation.groupby("energysource",as_index=False)["generation_mwh"].sum() if not generation.empty else pd.DataFrame()
         by_state = generation.groupby(["statekey","statename"],as_index=False)["generation_mwh"].sum() if not generation.empty else pd.DataFrame()
         if not by_state.empty:
-            coords=self.query(f"SELECT statekey,latitude,longitude FROM {q}.dim_state")
+            coords=_res["coords"]
             by_state=by_state.merge(coords,on="statekey",how="left")
         grid_by_state=grid.groupby("statename",as_index=False)["gridavailabilitypct"].mean() if not grid.empty else pd.DataFrame()
         return {
