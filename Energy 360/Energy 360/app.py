@@ -15,7 +15,7 @@ import streamlit as st
 
 from services.databricks_data import EnergyData, DataAccessError
 
-st.set_page_config(page_title="Energy 360 | Enterprise Energy Management", page_icon="⚡", layout="wide", initial_sidebar_state="expanded")
+st.set_page_config(page_title="FSEnergy360 | Enterprise Energy Management", page_icon="⚡", layout="wide", initial_sidebar_state="expanded")
 
 # ------------------------- Styling -------------------------
 st.markdown("""
@@ -1940,7 +1940,7 @@ def filters():
     with st.sidebar:
         st.markdown("""
         <div class="sidebar-brand">
-          <div class="sidebar-brand-name">⚡ ENERGY <span>360</span></div>
+          <div class="sidebar-brand-name">⚡ FSENERGY <span>360</span></div>
           <div class="sidebar-brand-sub">Enterprise Energy Analytics</div>
         </div>
         """, unsafe_allow_html=True)
