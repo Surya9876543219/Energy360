@@ -1538,9 +1538,10 @@ def render_crud_entity(entity, title, property_id):
 
         st.markdown("""
         <style>
-          .bill-grid-header { background:#F1F5F9; border-top:1px solid #D5DFE9; border-bottom:1px solid #D5DFE9; border-left:1px solid #D5DFE9; padding:11px 9px; min-height:42px; box-sizing:border-box; color:#17324D; font-size:12px; font-weight:750; white-space:nowrap; }
+          .bill-grid-header { position:sticky; top:0; z-index:1000; background:#F1F5F9; box-shadow:0 2px 3px rgba(23,50,77,.08); border-top:1px solid #D5DFE9; border-bottom:1px solid #D5DFE9; border-left:1px solid #D5DFE9; padding:11px 9px; min-height:42px; box-sizing:border-box; color:#17324D; font-size:12px; font-weight:750; white-space:nowrap; }
           .bill-grid-cell { background:#FFFFFF; border-left:1px solid #DCE4EC; border-bottom:1px solid #DCE4EC; padding:10px 9px; min-height:43px; box-sizing:border-box; color:#17324D; font-size:12px; display:flex; align-items:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-          .bill-grid-header:last-child { border-right:1px solid #D5DFE9; }\n          .bill-grid-actions button { min-height:32px!important; padding:0.25rem 0.35rem!important; font-size:11px!important; white-space:nowrap!important; }
+          .bill-grid-header:last-child { border-right:1px solid #D5DFE9; }
+          .bill-grid-actions button { min-height:32px!important; padding:0.25rem 0.35rem!important; font-size:11px!important; white-space:nowrap!important; }
           .bill-grid-actions [data-testid="stPopover"] > button { min-height:32px!important; padding:0.25rem 0.35rem!important; font-size:11px!important; }
         </style>
         """, unsafe_allow_html=True)
