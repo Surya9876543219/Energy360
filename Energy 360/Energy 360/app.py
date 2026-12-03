@@ -159,12 +159,18 @@ def _is_text_column(series):
 def _prettify_table(data):
     from pandas.io.formats.style import Styler
     if isinstance(data, Styler):
+        if getattr(data, "_todo", None):
+            return data                  # row colouring already applied; those tables use readable headers
         df = data.data
-        data.format_index(lambda c: prettify_label(c) if isinstance(c, str) else c, axis=1)
-        text_cols = [c for c in df.columns if _is_text_column(df[c])]
-        if text_cols:
-            data.format(lambda v: prettify_value(v) if isinstance(v, str) else v, subset=text_cols, na_rep="—")
-        return data
+        pretty = _prettify_table(df)
+        rebuilt = pretty.style.format(na_rep="—")
+        if len(df):
+            for j in range(len(df.columns)):
+                try:
+                    rebuilt = rebuilt.format(data._display_funcs[(0, j)], subset=[pretty.columns[j]])
+                except Exception:
+                    continue
+        return rebuilt
     if isinstance(data, pd.DataFrame):
         df = data.copy()
         new_cols = [prettify_label(c) if isinstance(c, str) else c for c in df.columns]
@@ -180,19 +186,6 @@ def _prettify_table(data):
 def _prettify_figure(fig):
     if not hasattr(fig, "for_each_xaxis"):
         return fig
-    def _title(axis):
-        if axis.title is not None and axis.title.text:
-            axis.title.text = prettify_label(axis.title.text)
-    fig.for_each_xaxis(_title)
-    fig.for_each_yaxis(_title)
-    if fig.layout.legend is not None and fig.layout.legend.title is not None and fig.layout.legend.title.text:
-        fig.layout.legend.title.text = prettify_label(fig.layout.legend.title.text)
-    try:
-        cb = fig.layout.coloraxis.colorbar
-        if cb is not None and cb.title is not None and cb.title.text:
-            cb.title.text = prettify_label(cb.title.text)
-    except Exception:
-        pass
     for trace in fig.data:
         try:
             if getattr(trace, "name", None):
@@ -203,15 +196,42 @@ def _prettify_figure(fig):
                     new_vals = [prettify_value(v) for v in vals]
                     if new_vals != list(vals):
                         setattr(trace, attr, new_vals)
-            template = getattr(trace, "hovertemplate", None)
-            if isinstance(template, str) and "=%{" in template:
-                trace.hovertemplate = re.sub(
-                    r"(?<![\w%])([A-Za-z][A-Za-z0-9_]*)=%\{",
-                    lambda m: prettify_label(m.group(1)) + "=%{",
-                    template,
-                )
+            # Hover shows only the value (no "Property Name=..." text).
+            kind = getattr(trace, "type", "")
+            if kind == "bar":
+                horizontal = getattr(trace, "orientation", None) == "h"
+                trace.hovertemplate = ("%{x:,.2f}" if horizontal else "%{y:,.2f}") + "<extra></extra>"
+            elif kind in ("scatter", "scattergl"):
+                trace.hovertemplate = "%{y:,.2f}<extra></extra>"
+            elif kind == "pie":
+                trace.hovertemplate = "%{value:,.2f}<extra></extra>"
+            elif kind == "scattergeo":
+                size = getattr(getattr(trace, "marker", None), "size", None)
+                trace.hovertemplate = ("%{marker.size:,.2f}" if size is not None and not isinstance(size, (int, float))
+                                       else "%{hovertext}") + "<extra></extra>"
         except Exception:
             continue
+    # One layout for every chart: same height, no axis titles, legend under the title, no toolbar overlap.
+    fig.for_each_xaxis(lambda a: a.update(title_text=None, automargin=True))
+    fig.for_each_yaxis(lambda a: a.update(title_text=None, automargin=True))
+    has_legend = sum(1 for t in fig.data if getattr(t, "showlegend", None) is not False and getattr(t, "name", None)) > 1 \
+        or any(getattr(t, "type", "") == "pie" for t in fig.data)
+    has_title = bool(getattr(fig.layout.title, "text", None))
+    top = (76 if has_legend else 56) if has_title else (40 if has_legend else 16)
+    fig.update_layout(
+        margin=dict(l=8, r=24, t=top, b=8),
+        title=dict(x=0, xanchor="left", y=0.97, yanchor="top", font=dict(size=15)),
+        legend=dict(orientation="h", yanchor="bottom", y=1.0, xanchor="left", x=0, title_text="", font=dict(size=11)),
+        hoverlabel=dict(font_size=12),
+    )
+    if fig.layout.height is None:
+        fig.update_layout(height=380)
+    labels = [str(t.name) for t in fig.data if getattr(t, "name", None)]
+    for t in fig.data:
+        if getattr(t, "type", "") == "pie" and getattr(t, "labels", None) is not None:
+            labels.extend(str(v) for v in t.labels)
+    if labels:   # fixed legend entry width so long names are never clipped
+        fig.update_layout(legend=dict(entrywidthmode="pixels", entrywidth=int(40 + 7.5 * max(len(v) for v in labels))))
     return fig
 
 
@@ -231,6 +251,7 @@ if not getattr(st.dataframe, "_energy360_pretty", False):
             _prettify_figure(figure_or_data)
         except Exception:
             pass
+        kwargs.setdefault("config", {"displayModeBar": False})
         return _orig_st_plotly_chart(figure_or_data, *args, **kwargs)
 
     _pretty_dataframe._energy360_pretty = True
@@ -2308,8 +2329,32 @@ button[data-testid="stExpandSidebarButton"]:hover,
     padding-left: 0.5rem !important; padding-right: 1rem !important;
 }
 .stApp [data-testid="stMain"] [data-testid="stMainBlockContainer"] div.hero-banner { margin-left: 0 !important; }
+/* Sidebar collapse arrow stays attached to the sidebar edge when the sidebar is resized. */
+[data-testid="stSidebar"] [data-testid="stSidebarCollapseButton"] {
+    position: absolute !important; left: auto !important; right: 10px !important; top: 7px !important;
+}
+/* Refresh button: readable on the dark sidebar. */
+.st-key-refresh_all_data button {
+    background: rgba(255,255,255,.10) !important; color: #F4F8FC !important;
+    border: 1px solid rgba(255,255,255,.35) !important; border-radius: 8px !important; box-shadow: none !important;
+}
+.st-key-refresh_all_data button *, .st-key-refresh_all_data button p { color: #F4F8FC !important; }
+.st-key-refresh_all_data button:hover { background: #0E9BB0 !important; border-color: #0E9BB0 !important; }
+/* Section headings stand out on every page. */
+.stApp [data-testid="stMain"] [data-testid="stHeading"] h2,
+.stApp [data-testid="stMain"] [data-testid="stHeading"] h3,
+.stApp [data-testid="stMain"] [data-testid="stMarkdownContainer"] h2,
+.stApp [data-testid="stMain"] [data-testid="stMarkdownContainer"] h3 {
+    color: #0A3560 !important; font-weight: 800 !important; font-size: 1.15rem !important;
+    border-left: 4px solid #22D3EE; padding: 2px 0 2px 10px !important; margin: 0.4rem 0 0.2rem !important;
+    background: linear-gradient(90deg, rgba(34,211,238,.12), rgba(34,211,238,0) 55%); border-radius: 2px;
+}
+/* Even spacing between every row of cards and charts. */
+.stApp [data-testid="stMain"] [data-testid="stHorizontalBlock"] { gap: 1rem !important; }
+.stApp [data-testid="stMain"] [data-testid="stMainBlockContainer"] > [data-testid="stVerticalBlock"] { gap: 1rem !important; }
+.stApp [data-testid="stMain"] [data-testid="stPlotlyChart"] { background: #FFFFFF; border: 1px solid #DCE6EF; border-radius: 13px; padding: 4px 8px; box-sizing: border-box; }
 /* KPI row with multi-unit values: equal-height cards, one unit per line, nothing clipped. */
-.kpi-grid { display: grid; grid-template-columns: repeat(var(--kpi-cols, 6), minmax(0, 1fr)); gap: 1rem; align-items: stretch; }
+.kpi-grid { display: grid; grid-template-columns: repeat(var(--kpi-cols, 6), minmax(0, 1fr)); gap: 1rem; align-items: stretch; margin-bottom: 14px; }
 .kpi-card { background: #FFFFFF; border: 1px solid #DCE6EF; border-radius: 13px; padding: 12px 14px; box-shadow: 0 3px 12px rgba(22,55,82,.045); min-width: 0; }
 .kpi-label { font-size: 0.78rem; font-weight: 600; color: #3A4756; line-height: 1.3; margin-bottom: 4px; display: flex; align-items: center; gap: 6px; }
 .kpi-help { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; border: 1px solid #8A97A8; border-radius: 50%; font-size: 0.6rem; color: #8A97A8; cursor: help; }
@@ -2377,31 +2422,74 @@ def render_hero(page):
     )
 
 
+def _nice_ticks(low, high, count=5):
+    if not np.isfinite(low) or not np.isfinite(high):
+        return []
+    if high <= low:
+        return [low]
+    raw = (high - low) / (count - 1)
+    magnitude = 10 ** np.floor(np.log10(raw))
+    step = next(m * magnitude for m in (1, 2, 2.5, 5, 10) if m * magnitude >= raw)
+    start = np.floor(low / step) * step
+    return [float(v) for v in np.arange(start, high + step * 0.999, step)]
+
+
+def _k_label(value):
+    magnitude = abs(value)
+    if magnitude >= 1e6:
+        text, suffix = f"{value / 1e6:,.2f}", "M"
+    elif magnitude >= 1e3:
+        text, suffix = f"{value / 1e3:,.2f}", "K"
+    else:
+        text, suffix = f"{value:,.2f}", ""
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return text + suffix
+
+
 def format_plotly_numbers(fig):
-    """Display chart axes and color scales in thousands (K)."""
-    def _axis_ticks(values):
+    """Display chart axes in K/M with round, evenly spaced ticks that cover the whole axis."""
+    def _axis_ticks(values, include_zero=False, high_override=None):
         arr = np.asarray(values, dtype=float).ravel()
         arr = arr[np.isfinite(arr)]
         if arr.size == 0:
             return None, None
         low, high = float(arr.min()), float(arr.max())
-        ticks = np.array([low]) if low == high else np.linspace(low, high, 5)
-        labels = [
-            f"{value / 1000:,.2f}K" if abs(value) >= 1000 else f"{value:,.2f}"
-            for value in ticks
-        ]
-        return ticks.tolist(), labels
+        if high_override is not None:
+            high = max(high, high_override)
+        if include_zero:
+            low = min(low, 0.0)
+            high = max(high, 0.0)
+        ticks = _nice_ticks(low, high)
+        if not ticks:
+            return None, None
+        return ticks, [_k_label(v) for v in ticks]
 
-    for axis_name, attr in (("xaxis", "x"), ("yaxis", "y")):
+    stacked = getattr(fig.layout, "barmode", None) in (None, "relative", "stack")
+    for axis_name, attr, other in (("xaxis", "x", "y"), ("yaxis", "y", "x")):
         values = []
+        has_bar = False
+        stack_totals = {}
         for trace in fig.data:
             raw = getattr(trace, attr, None)
-            if raw is not None:
-                try:
-                    values.extend(np.asarray(raw, dtype=float).ravel().tolist())
-                except (TypeError, ValueError):
-                    pass
-        tickvals, ticktext = _axis_ticks(values)
+            if raw is None:
+                continue
+            try:
+                numeric = np.asarray(raw, dtype=float).ravel()
+            except (TypeError, ValueError):
+                continue
+            values.extend(numeric.tolist())
+            if getattr(trace, "type", "") == "bar" and getattr(trace, "orientation", None) == ("h" if attr == "x" else None) or \
+               (getattr(trace, "type", "") == "bar" and attr == "y" and getattr(trace, "orientation", None) in (None, "v")):
+                has_bar = True
+                if stacked:
+                    keys = getattr(trace, other, None)
+                    if keys is not None and len(keys) == len(numeric):
+                        for k, v in zip(list(keys), numeric.tolist()):
+                            if np.isfinite(v) and v > 0:
+                                stack_totals[k] = stack_totals.get(k, 0.0) + v
+        tickvals, ticktext = _axis_ticks(values, include_zero=has_bar,
+                                         high_override=max(stack_totals.values()) if stack_totals else None)
         if tickvals:
             fig.update_layout(**{axis_name: dict(tickmode="array", tickvals=tickvals, ticktext=ticktext)})
 
@@ -2476,8 +2564,6 @@ def plotly_drilldown(fig, detail_df, key, detail_title, detail_column=None):
                 matched.to_csv(index=False).encode("utf-8"),
                 file_name=f"energy360_{key}_detail.csv", mime="text/csv",
                 key=f"{key}_download")
-    else:
-        st.caption("Select a point, bar or chart segment to view its underlying records.")
 
 
 def render_filter_bar():
@@ -2940,8 +3026,16 @@ def _prepare_energy(raw):
     return energy
 
 
-def _portfolio_energy(prefix, year=True, prop=True):
-    """Fiscal-year and property filters (same as the Executive Dashboard) plus prepared energy data."""
+def _filter_columns(*kinds):
+    """One filter row used by every portfolio page: filters fill from the left, in the same order and widths."""
+    widths = {"year": 1.0, "property": 2.0, "commodity": 1.4}
+    used = [widths[k] for k in kinds]
+    cols = st.columns(used + [max(0.2, 4.4 - sum(used))])
+    return dict(zip(kinds, cols))
+
+
+def _portfolio_energy(prefix, year=True, prop=True, commodity=False):
+    """Fiscal-year, property and (optionally) commodity filters plus prepared energy data."""
     raw = get_property_energy_all()
     if raw is None or raw.empty:
         st.info("No property energy usage records were found.")
@@ -2949,23 +3043,29 @@ def _portfolio_energy(prefix, year=True, prop=True):
     energy = _prepare_energy(raw)
     years = sorted({int(y) for y in energy["period_start_date"].dt.year.dropna().unique()}, reverse=True)
     names = sorted(energy["property_name"].unique())
-    selected_year, selected_property = "All", "All Properties"
-    cols = st.columns([1, 2])
+    kinds = [k for k, on in (("year", year), ("property", prop), ("commodity", commodity)) if on]
+    cols = _filter_columns(*kinds)
+    selected_year, selected_property, selected_commodity = "All", "All Properties", None
     if year:
-        with cols[0]:
+        with cols["year"]:
             selected_year = st.selectbox("Fiscal Year", ["All"] + years, key=f"{prefix}_year")
     if prop:
-        with cols[1]:
+        with cols["property"]:
             selected_property = st.selectbox("Property", ["All Properties"] + names, key=f"{prefix}_property")
     if selected_year != "All":
         energy = energy[energy["period_start_date"].dt.year == int(selected_year)]
     if selected_property != "All Properties":
         energy = energy[energy["property_name"] == selected_property]
-    energy.attrs["property_filter"] = selected_property
-    energy.attrs["year_filter"] = selected_year
     if energy.empty:
         st.info("No records match the selected filters.")
         return None
+    if commodity:
+        order = energy.groupby("commodity_label")["usage_quantity"].sum().sort_values(ascending=False).index.tolist()
+        with cols["commodity"]:
+            selected_commodity = st.selectbox("Commodity", order, key=f"{prefix}_commodity")
+    energy.attrs["property_filter"] = selected_property
+    energy.attrs["year_filter"] = selected_year
+    energy.attrs["commodity"] = selected_commodity
     return energy
 
 
@@ -2980,51 +3080,78 @@ def _energy_detail(energy):
     return detail
 
 
-def _commodity_picker(energy, key):
-    order = (energy.groupby("commodity_label")["usage_quantity"].sum().sort_values(ascending=False).index.tolist())
-    return st.selectbox("Commodity", order, key=key)
-
-
 def _is_true(series):
     return series.astype(str).str.strip().str.lower().isin(["true", "1", "yes", "y", "t"])
 
 
 def render_generation(start_d, end_d, state):
-    page_heading("Energy Generation", "Energy supplied to your properties by commodity and supplier.")
+    page_heading("Energy Generation", "Energy supply, unit costs, supplier concentration and contract coverage.")
     energy = _portfolio_energy("gen")
     if energy is None:
         return
     nonwater = energy[~energy["commodity_name"].str.contains("water", case=False, na=False)]
-    frame = nonwater if not nonwater.empty else energy
+    frame = (nonwater if not nonwater.empty else energy).copy()
+    has_contract = (frame["contract_id"].notna() & ~frame["contract_id"].astype(str).str.strip().str.lower().isin(["", "none", "nan", "<na>", "null"])) \
+        if "contract_id" in frame.columns else pd.Series(False, index=frame.index)
+    frame["coverage"] = np.where(has_contract, "Under contract", "No contract")
+    total_cost = frame["cost_amount"].sum()
+    covered = frame.loc[has_contract, "cost_amount"].sum()
+    by_vendor_cost = frame.groupby("vendor_name")["cost_amount"].sum().sort_values(ascending=False)
+    top_name = by_vendor_cost.index[0] if len(by_vendor_cost) else "—"
+    top_share = (by_vendor_cost.iloc[0] / total_cost * 100) if total_cost > 0 and len(by_vendor_cost) else float("nan")
+    by_unit = (frame.assign(_u=frame["usage_unit"].replace("", "Unit not specified"))
+               .groupby("_u").agg(cost=("cost_amount", "sum"), usage=("usage_quantity", "sum")))
+    unit_costs = " · ".join(f"${r.cost / r.usage:,.2f} per {u}" for u, r in by_unit.iterrows() if r.usage > 0) or "—"
     metric_row([
-        ("Energy Supplied", _usage_by_unit(frame), "Non-water usage, shown in each commodity's own unit"),
-        ("Energy Cost", fmt_usd(frame["cost_amount"].sum()), "From property energy records"),
-        ("Suppliers", f"{frame['vendor_name'].nunique():,}", None),
-        ("Commodities", f"{frame['commodity_name'].nunique():,}", None),
+        ("Energy Supplied", _usage_by_unit(frame), "Non-water usage in each commodity's own unit"),
+        ("Average Unit Cost", unit_costs, "Total cost divided by total usage, per unit"),
+        ("Contract Coverage", f"{covered / total_cost * 100:,.1f}%" if total_cost > 0 else "—", "Share of energy cost billed under a supply contract"),
+        ("Largest Supplier Share", f"{top_share:,.1f}%" if pd.notna(top_share) else "—", f"Share of energy cost with {top_name}"),
     ])
     detail = _energy_detail(frame)
     a, b = st.columns(2)
     with a:
-        by_vendor = (frame.groupby("vendor_name", as_index=False)["cost_amount"].sum()
-                     .sort_values("cost_amount", ascending=False))
-        fig = px.bar(by_vendor, x="vendor_name", y="cost_amount", custom_data=["vendor_name"],
-                     title="Energy cost by supplier (USD)")
-        plotly_drilldown(fig, detail, "gen_vendor_detail", "energy usage by supplier", "vendor_name")
+        unit = (frame.groupby(["month", "commodity_label"], as_index=False)
+                .agg(cost=("cost_amount", "sum"), usage=("usage_quantity", "sum")))
+        unit = unit[unit["usage"] > 0]
+        unit["unit_cost"] = unit["cost"] / unit["usage"]
+        unit["drill_month"] = unit["month"].dt.strftime("%Y-%m")
+        fig = px.line(unit, x="month", y="unit_cost", color="commodity_label", markers=True,
+                      custom_data=["drill_month"], title="Unit cost by month (USD per unit)")
+        plotly_drilldown(fig, detail, "gen_unitcost_detail", "energy usage by month", "drill_month")
     with b:
-        trend = frame.groupby(["month", "commodity_name"], as_index=False)["cost_amount"].sum()
-        trend["drill_month"] = trend["month"].dt.strftime("%Y-%m")
-        fig = px.line(trend, x="month", y="cost_amount", color="commodity_name", markers=True,
-                      custom_data=["drill_month"], title="Monthly energy cost by commodity (USD)")
-        plotly_drilldown(fig, detail, "gen_month_detail", "energy usage by month", "drill_month")
-    show_df(detail.drop(columns=["drill_month"]), "Energy supply detail")
+        share = by_vendor_cost.reset_index()
+        fig = px.pie(share, names="vendor_name", values="cost_amount", hole=.55, custom_data=["vendor_name"],
+                     title="Share of energy cost by supplier")
+        plotly_drilldown(fig, detail, "gen_supplier_share_detail", "energy usage by supplier", "vendor_name")
+    c, d = st.columns(2)
+    with c:
+        cov = frame.groupby(["commodity_name", "coverage"], as_index=False)["cost_amount"].sum()
+        fig = px.bar(cov, x="commodity_name", y="cost_amount", color="coverage", custom_data=["commodity_name"],
+                     title="Contracted vs uncontracted spend by commodity (USD)",
+                     color_discrete_map={"Under contract": "#0B6BCB", "No contract": "#F59E0B"})
+        plotly_drilldown(fig, detail, "gen_coverage_detail", "energy usage by commodity", "commodity_name")
+    with d:
+        sup = (frame.groupby(["vendor_name", "commodity_label"], as_index=False)
+               .agg(cost=("cost_amount", "sum"), usage=("usage_quantity", "sum")))
+        sup = sup[sup["usage"] > 0]
+        sup["unit_cost"] = sup["cost"] / sup["usage"]
+        fig = px.bar(sup, x="vendor_name", y="unit_cost", color="commodity_label", barmode="group",
+                     custom_data=["vendor_name"], title="Average unit cost by supplier (USD per unit)")
+        plotly_drilldown(fig, detail, "gen_supplier_rate_detail", "energy usage by supplier", "vendor_name")
+    summary = (frame.groupby(["vendor_name", "commodity_name", "usage_unit"], as_index=False)
+               .agg(usage_quantity=("usage_quantity", "sum"), cost_amount=("cost_amount", "sum")))
+    summary["average_unit_cost"] = np.where(summary["usage_quantity"] > 0, summary["cost_amount"] / summary["usage_quantity"], np.nan)
+    summary["share_of_cost_pct"] = np.where(total_cost > 0, summary["cost_amount"] / total_cost * 100, np.nan)
+    show_df(summary.sort_values("cost_amount", ascending=False), "Supplier summary")
 
 
 def render_consumption(start_d, end_d, state):
     page_heading("Energy Consumption", "Usage by property, commodity and month.")
-    energy = _portfolio_energy("cons")
+    energy = _portfolio_energy("cons", commodity=True)
     if energy is None:
         return
-    label = _commodity_picker(energy, "cons_commodity")
+    label = energy.attrs["commodity"]
     frame = energy[energy["commodity_label"] == label]
     monthly = frame.groupby("month")["usage_quantity"].sum()
     peak = frame["peak_demand_quantity"].max()
@@ -3096,7 +3223,8 @@ def render_grid(start_d, end_d, state):
 def render_assets(start_d, end_d, state):
     page_heading("Asset Management", "Meters, utility accounts and contracts for each property.")
     names = sorted(get_property_list()["property_name"].dropna().astype(str).unique())
-    selected = st.selectbox("Property", ["All Properties"] + names, key="assets_property")
+    with _filter_columns("property")["property"]:
+        selected = st.selectbox("Property", ["All Properties"] + names, key="assets_property")
     meters = get_property_meters_all().copy()
     accounts = get_property_accounts_all().copy()
     contracts = get_all_contracts().copy()
@@ -3160,13 +3288,12 @@ def _forecast_chart(actual, forecast, title, key):
 
 def render_forecasting(start_d, end_d, state):
     page_heading("Forecasting & Analytics", "Monthly cost and usage trends with a simple six-month projection.")
-    energy = _portfolio_energy("fc", year=False)
+    energy = _portfolio_energy("fc", year=False, commodity=True)
     if energy is None:
         return
-    st.caption("The projection continues each series' linear trend (with the month-of-year pattern when there are two or more years of history). It is a planning estimate, not a statistical model.")
     cost_m = energy.groupby("month")["cost_amount"].sum()
     cost_fc = _forecast_months(cost_m)
-    label = _commodity_picker(energy, "fc_commodity")
+    label = energy.attrs["commodity"]
     use_m = energy[energy["commodity_label"] == label].groupby("month")["usage_quantity"].sum()
     use_fc = _forecast_months(use_m)
     if cost_fc is None or use_fc is None:
@@ -3175,7 +3302,7 @@ def render_forecasting(start_d, end_d, state):
     use_pred, use_slope = use_fc
     last12 = cost_m.tail(12)
     metric_row([
-        ("Forecast Cost (6 months)", fmt_usd(cost_pred.sum()), "Sum of the six projected months"),
+        ("Forecast Cost (6 months)", fmt_usd(cost_pred.sum()), "Sum of the six projected months. Each series continues its linear trend (plus the month-of-year pattern with 2+ years of history); a planning estimate, not a statistical model."),
         ("Avg Monthly Cost (last 12)", fmt_usd(last12.mean()), None),
         ("Cost Trend per Month", ("+" if cost_slope >= 0 else "-") + fmt_usd(abs(cost_slope)), None),
         (f"Forecast Usage (6 months)", f"{use_pred.sum():,.0f} {label.split('(')[-1].rstrip(')') if '(' in label else ''}".strip(), label),
@@ -3719,7 +3846,6 @@ def render_energy_compliance():
             st.plotly_chart(fig, use_container_width=True, key=f"compliance_usage_{property_id}")
 
     st.subheader("Compliance Obligations and Reporting")
-    st.caption("Configure only verified municipal, state or regional requirements. Thresholds and deadlines must come from the applicable authority.")
     try:
         obligations = data_client().property_compliance_obligations(property_id)
         reports = data_client().property_compliance_reports(property_id)
@@ -3798,7 +3924,6 @@ def render_budgets_savings():
 
     if view == "Budgets":
         st.subheader("Budget vs Actual Energy Cost")
-        st.caption("Compare approved budgets with actual energy expenditure over the same property, commodity and reporting period.")
 
         budget_rows = budgets_all.copy()
         if not budget_rows.empty:
@@ -4058,7 +4183,6 @@ def render_budgets_savings():
 
     else:
         st.subheader("Target Savings vs Realized Savings")
-        st.caption("Compare planned initiative savings with recorded realized savings. Realized values should be supported by measurement and verification.")
         initiatives = savings_all.copy()
         if not initiatives.empty:
             initiatives = initiatives[initiatives["property_id"].astype(str).isin(property_filter_ids)].copy()
@@ -4764,14 +4888,18 @@ try:
     with st.spinner("Connecting to Databricks SQL Warehouse..."):
         available=table_list()
     expected = {
-        "dim_asset","dim_date","dim_energy_source","dim_power_plant","dim_state",
-        "fact_asset_performance","fact_carbon_emissions","fact_consumption",
-        "fact_energy_cost","fact_generation","fact_grid_performance"
+        "dim_property","dim_commodity","dim_meter","dim_utility_account","dim_vendor",
+        "fact_property_energy_usage"
     }
     missing=sorted(expected-set(available))
     if missing:
         st.warning("Expected tables not found in configured schema: "+", ".join(missing))
     page=filters()
+    _previous_page = st.session_state.get("_last_rendered_page")
+    st.session_state["_last_rendered_page"] = page
+    if _previous_page is not None and _previous_page != page:
+        # Switching tabs: hide the previous tab's visuals while the new one loads.
+        st.markdown('<style>[data-testid="stMain"] [data-stale="true"]{display:none !important}</style>', unsafe_allow_html=True)
     render_hero(page)
     # Global filter pane removed: use the full available date range and all US states.
     try:

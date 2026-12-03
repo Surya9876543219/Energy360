@@ -439,7 +439,7 @@ class EnergyData:
             SELECT u.property_energy_usage_id,u.property_id,p.property_name,p.city,p.state_code,
                    p.state_name,p.latitude,p.longitude,p.gross_area_sqft,
                    u.meter_id,m.meter_number,u.utility_account_id,u.commodity_id,c.commodity_name,
-                   u.vendor_id,v.vendor_name,u.period_start_date,u.period_end_date,
+                   u.vendor_id,v.vendor_name,u.contract_id,u.period_start_date,u.period_end_date,
                    u.usage_quantity,u.usage_unit,u.peak_demand_quantity,u.peak_demand_unit,
                    u.load_factor_pct,u.cost_amount,u.currency_code,u.emissions_kg_co2e,u.is_estimated
             FROM {q}.fact_property_energy_usage u
