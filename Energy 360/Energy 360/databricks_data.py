@@ -432,6 +432,52 @@ class EnergyData:
             ORDER BY p.property_name
         """)
 
+    def property_energy_all_data(self):
+        """Every property's energy usage rows in one query (used by the portfolio-level pages)."""
+        q=self.qschema
+        return self.query(f"""
+            SELECT u.property_energy_usage_id,u.property_id,p.property_name,p.city,p.state_code,
+                   p.state_name,p.latitude,p.longitude,p.gross_area_sqft,
+                   u.meter_id,m.meter_number,u.utility_account_id,u.commodity_id,c.commodity_name,
+                   u.vendor_id,v.vendor_name,u.period_start_date,u.period_end_date,
+                   u.usage_quantity,u.usage_unit,u.peak_demand_quantity,u.peak_demand_unit,
+                   u.load_factor_pct,u.cost_amount,u.currency_code,u.emissions_kg_co2e,u.is_estimated
+            FROM {q}.fact_property_energy_usage u
+            JOIN {q}.dim_property p ON u.property_id=p.property_id
+            LEFT JOIN {q}.dim_commodity c ON u.commodity_id=c.commodity_id
+            LEFT JOIN {q}.dim_meter m ON u.meter_id=m.meter_id
+            LEFT JOIN {q}.dim_vendor v ON u.vendor_id=v.vendor_id
+            WHERE p.operating_status IS NULL OR LOWER(p.operating_status) NOT IN ('disposed','inactive')
+            ORDER BY u.period_start_date,p.property_name,c.commodity_name
+        """)
+
+    def property_meters_all_data(self):
+        q=self.qschema
+        return self.query(f"""
+            SELECT m.meter_id,m.property_id,p.property_name,p.state_code,m.meter_number,m.meter_name,
+                   c.commodity_name,m.meter_type,m.meter_role,m.unit_of_measure,m.installation_date,
+                   m.is_smart_meter,m.meter_status,a.account_number,v.vendor_name
+            FROM {q}.dim_meter m
+            JOIN {q}.dim_property p ON m.property_id=p.property_id
+            LEFT JOIN {q}.dim_commodity c ON m.commodity_id=c.commodity_id
+            LEFT JOIN {q}.dim_utility_account a ON m.utility_account_id=a.utility_account_id
+            LEFT JOIN {q}.dim_vendor v ON a.utility_vendor_id=v.vendor_id
+            ORDER BY p.property_name,c.commodity_name,m.meter_number
+        """)
+
+    def property_accounts_all_data(self):
+        q=self.qschema
+        return self.query(f"""
+            SELECT a.utility_account_id,a.property_id,p.property_name,p.state_code,a.account_number,
+                   a.account_name,c.commodity_name,v.vendor_name,a.account_status,a.payment_method,
+                   a.payment_terms,a.currency_code
+            FROM {q}.dim_utility_account a
+            JOIN {q}.dim_property p ON a.property_id=p.property_id
+            LEFT JOIN {q}.dim_commodity c ON a.commodity_id=c.commodity_id
+            LEFT JOIN {q}.dim_vendor v ON a.utility_vendor_id=v.vendor_id
+            ORDER BY p.property_name,c.commodity_name,a.account_number
+        """)
+
     def property_budget_portfolio_data(self):
         q=self.qschema
         return self.query(f"""

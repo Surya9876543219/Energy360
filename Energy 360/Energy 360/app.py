@@ -2893,174 +2893,428 @@ def render_dashboard(start_d, end_d, state):
         st.success("No budget overruns, upcoming contract expirations or near-term compliance deadlines were identified in the selected records.")
 
 
-def render_generation(start_d,end_d,state):
-    page_heading("Energy Generation","Plant-level output, energy source mix, capacity utilization and target performance.")
-    df = get_generation_data(start_d,end_d,state)
-    if df.empty:
-        st.info("No generation records for the selected filters."); return
-    total = df["generation_mwh"].sum()
-    target = df["targetgeneration_mwh"].sum()
-    util = df["capacityutilizationpct"].mean()
-    curtail = df["curtailment_mwh"].sum()
-    metric_row([("Generated",f"{total/1000:,.2f} GWh",None),("Target",f"{target/1000:,.2f} GWh",None),
-                ("Capacity Utilization",f"{util:,.2f}%",None),("Curtailment",f"{curtail:,.2f} MWh",None)])
-    a,b = st.columns(2)
+# ------------------------- Portfolio pages (property data) -------------------------
+# Energy Generation, Transmission & Distribution, Energy Consumption, Asset Management,
+# Forecasting & Analytics, Sustainability, Energy Cost & Trading, Geographical Analysis and
+# Reports & Insights all read the same property energy data as the Executive Dashboard (USD).
+
+@st.cache_data(ttl=900, show_spinner=False)
+def get_property_energy_all():
+    return data_client().property_energy_all_data()
+
+@st.cache_data(ttl=900, show_spinner=False)
+def get_property_meters_all():
+    return data_client().property_meters_all_data()
+
+@st.cache_data(ttl=900, show_spinner=False)
+def get_property_accounts_all():
+    return data_client().property_accounts_all_data()
+
+
+def _usage_by_unit(frame):
+    if frame is None or frame.empty:
+        return "No records"
+    grouped = (frame.assign(_u=frame["usage_unit"].replace("", "Unit not specified").astype(str))
+               .groupby("_u")["usage_quantity"].sum().sort_values(ascending=False))
+    return " · ".join(f"{value:,.0f} {unit}" for unit, value in grouped.items())
+
+
+def _prepare_energy(raw):
+    energy = raw.copy()
+    for col in ["usage_quantity", "cost_amount", "emissions_kg_co2e"]:
+        energy[col] = pd.to_numeric(energy[col], errors="coerce").fillna(0)
+    for col in ["load_factor_pct", "peak_demand_quantity", "gross_area_sqft", "latitude", "longitude"]:
+        energy[col] = pd.to_numeric(energy[col], errors="coerce")
+    energy["period_start_date"] = pd.to_datetime(energy["period_start_date"], errors="coerce")
+    energy["period_end_date"] = pd.to_datetime(energy["period_end_date"], errors="coerce")
+    energy["month"] = energy["period_start_date"].dt.to_period("M").dt.to_timestamp()
+    energy["drill_month"] = energy["month"].dt.strftime("%Y-%m")
+    energy["commodity_name"] = energy["commodity_name"].fillna("Unspecified").astype(str)
+    energy["vendor_name"] = energy["vendor_name"].fillna("Not assigned").astype(str)
+    energy["property_name"] = energy["property_name"].fillna("Unknown property").astype(str)
+    energy["usage_unit"] = energy["usage_unit"].fillna("").astype(str)
+    energy["commodity_label"] = np.where(energy["usage_unit"] != "",
+                                         energy["commodity_name"] + " (" + energy["usage_unit"] + ")",
+                                         energy["commodity_name"])
+    energy["emissions_tco2e"] = energy["emissions_kg_co2e"] / 1000.0
+    return energy
+
+
+def _portfolio_energy(prefix, year=True, prop=True):
+    """Fiscal-year and property filters (same as the Executive Dashboard) plus prepared energy data."""
+    raw = get_property_energy_all()
+    if raw is None or raw.empty:
+        st.info("No property energy usage records were found.")
+        return None
+    energy = _prepare_energy(raw)
+    years = sorted({int(y) for y in energy["period_start_date"].dt.year.dropna().unique()}, reverse=True)
+    names = sorted(energy["property_name"].unique())
+    selected_year, selected_property = "All", "All Properties"
+    cols = st.columns([1, 2])
+    if year:
+        with cols[0]:
+            selected_year = st.selectbox("Fiscal Year", ["All"] + years, key=f"{prefix}_year")
+    if prop:
+        with cols[1]:
+            selected_property = st.selectbox("Property", ["All Properties"] + names, key=f"{prefix}_property")
+    if selected_year != "All":
+        energy = energy[energy["period_start_date"].dt.year == int(selected_year)]
+    if selected_property != "All Properties":
+        energy = energy[energy["property_name"] == selected_property]
+    energy.attrs["property_filter"] = selected_property
+    energy.attrs["year_filter"] = selected_year
+    if energy.empty:
+        st.info("No records match the selected filters.")
+        return None
+    return energy
+
+
+def _energy_detail(energy):
+    cols = ["property_name", "city", "state_code", "meter_number", "commodity_name", "vendor_name",
+            "period_start_date", "period_end_date", "usage_quantity", "usage_unit", "cost_amount",
+            "emissions_kg_co2e", "load_factor_pct", "drill_month"]
+    detail = energy[[c for c in cols if c in energy.columns]].copy()
+    for c in ["period_start_date", "period_end_date"]:
+        if c in detail.columns:
+            detail[c] = detail[c].dt.date
+    return detail
+
+
+def _commodity_picker(energy, key):
+    order = (energy.groupby("commodity_label")["usage_quantity"].sum().sort_values(ascending=False).index.tolist())
+    return st.selectbox("Commodity", order, key=key)
+
+
+def _is_true(series):
+    return series.astype(str).str.strip().str.lower().isin(["true", "1", "yes", "y", "t"])
+
+
+def render_generation(start_d, end_d, state):
+    page_heading("Energy Generation", "Energy supplied to your properties by commodity and supplier.")
+    energy = _portfolio_energy("gen")
+    if energy is None:
+        return
+    nonwater = energy[~energy["commodity_name"].str.contains("water", case=False, na=False)]
+    frame = nonwater if not nonwater.empty else energy
+    metric_row([
+        ("Energy Supplied", _usage_by_unit(frame), "Non-water usage, shown in each commodity's own unit"),
+        ("Energy Cost", fmt_usd(frame["cost_amount"].sum()), "From property energy records"),
+        ("Suppliers", f"{frame['vendor_name'].nunique():,}", None),
+        ("Commodities", f"{frame['commodity_name'].nunique():,}", None),
+    ])
+    detail = _energy_detail(frame)
+    a, b = st.columns(2)
     with a:
-        agg=df.groupby("energysource",as_index=False)["generation_mwh"].sum()
-        fig=px.bar(agg,x="energysource",y="generation_mwh",color="energysource",custom_data=["energysource"],title="Generation by source")
-        plotly_drilldown(fig,df,"gen_source_detail","generation by source","energysource")
+        by_vendor = (frame.groupby("vendor_name", as_index=False)["cost_amount"].sum()
+                     .sort_values("cost_amount", ascending=False))
+        fig = px.bar(by_vendor, x="vendor_name", y="cost_amount", custom_data=["vendor_name"],
+                     title="Energy cost by supplier (USD)")
+        plotly_drilldown(fig, detail, "gen_vendor_detail", "energy usage by supplier", "vendor_name")
     with b:
-        trend=df.groupby("date",as_index=False)[["generation_mwh","targetgeneration_mwh"]].sum()
-        trend["drill_date"]=trend["date"].astype(str)
-        fig=px.line(trend,x="date",y=["generation_mwh","targetgeneration_mwh"],markers=True,custom_data=["drill_date"],title="Actual vs target")
-        df["drill_date"]=df["date"].astype(str)
-        plotly_drilldown(fig,df,"gen_actual_target","generation by date","drill_date")
-    show_df(df,"Generation detail")
+        trend = frame.groupby(["month", "commodity_name"], as_index=False)["cost_amount"].sum()
+        trend["drill_month"] = trend["month"].dt.strftime("%Y-%m")
+        fig = px.line(trend, x="month", y="cost_amount", color="commodity_name", markers=True,
+                      custom_data=["drill_month"], title="Monthly energy cost by commodity (USD)")
+        plotly_drilldown(fig, detail, "gen_month_detail", "energy usage by month", "drill_month")
+    show_df(detail.drop(columns=["drill_month"]), "Energy supply detail")
 
-def render_consumption(start_d,end_d,state):
-    page_heading("Energy Consumption","Analyze electricity consumption by sector, state and reporting date.")
-    df=get_consumption_data(start_d,end_d,state)
-    if df.empty:
-        st.info("No consumption records for the selected filters."); return
-    total=df["consumption_mwh"].sum()
-    target=df["targetconsumption_mwh"].sum()
-    peak=df["peakdemandmw"].max()
-    variance=df["variancepct"].mean()
-    metric_row([("Consumption",f"{total/1000:,.2f} GWh",None),("Target",f"{target/1000:,.2f} GWh",None),
-                ("Peak Demand",f"{peak:,.2f} MW",None),("Average Variance",f"{variance:,.2f}%",None)])
-    a,b=st.columns(2)
+
+def render_consumption(start_d, end_d, state):
+    page_heading("Energy Consumption", "Usage by property, commodity and month.")
+    energy = _portfolio_energy("cons")
+    if energy is None:
+        return
+    label = _commodity_picker(energy, "cons_commodity")
+    frame = energy[energy["commodity_label"] == label]
+    monthly = frame.groupby("month")["usage_quantity"].sum()
+    peak = frame["peak_demand_quantity"].max()
+    peak_unit = frame.loc[frame["peak_demand_quantity"] == peak, "peak_demand_unit"].dropna().astype(str).head(1)
+    metric_row([
+        ("Total Usage", _usage_by_unit(frame), None),
+        ("Avg Monthly Usage", f"{monthly.mean():,.0f}" if len(monthly) else "—", "Average of monthly totals"),
+        ("Properties", f"{frame['property_name'].nunique():,}", None),
+        ("Peak Demand", (f"{peak:,.0f} {peak_unit.iloc[0] if len(peak_unit) else ''}".strip() if pd.notna(peak) else "—"), None),
+    ])
+    detail = _energy_detail(frame)
+    a, b = st.columns(2)
     with a:
-        sector=df.groupby("consumersector",as_index=False)["consumption_mwh"].sum()
-        fig=px.pie(sector,names="consumersector",values="consumption_mwh",hole=.55,custom_data=["consumersector"],title="Consumption by sector")
-        plotly_drilldown(fig,df,"cons_sector_detail","consumption by sector","consumersector")
+        by_prop = (frame.groupby("property_name", as_index=False)["usage_quantity"].sum()
+                   .sort_values("usage_quantity", ascending=False))
+        fig = px.bar(by_prop, x="property_name", y="usage_quantity", custom_data=["property_name"],
+                     title=f"Usage by property: {label}")
+        plotly_drilldown(fig, detail, "cons_property_detail", "usage by property", "property_name")
     with b:
-        trend=df.groupby("date",as_index=False)["consumption_mwh"].sum()
-        trend["drill_date"]=trend["date"].astype(str)
-        fig=px.line(trend,x="date",y="consumption_mwh",markers=True,custom_data=["drill_date"],title="Consumption trend")
-        df["drill_date"]=df["date"].astype(str)
-        plotly_drilldown(fig,df,"cons_trend_detail","consumption by date","drill_date")
-    show_df(df,"Consumption detail")
+        trend = frame.groupby("month", as_index=False)["usage_quantity"].sum()
+        trend["drill_month"] = trend["month"].dt.strftime("%Y-%m")
+        fig = px.line(trend, x="month", y="usage_quantity", markers=True, custom_data=["drill_month"],
+                      title=f"Monthly usage: {label}")
+        plotly_drilldown(fig, detail, "cons_month_detail", "usage by month", "drill_month")
+    show_df(detail.drop(columns=["drill_month"]), "Consumption detail")
 
-def render_grid(start_d,end_d,state):
-    page_heading("Transmission & Distribution","Grid availability, transmission losses, outages, SAIDI and peak load factor.")
-    df=get_grid_data(start_d,end_d,state)
-    if df.empty:
-        st.info("No grid records for the selected filters."); return
-    metric_row([("Grid Availability",f"{df.gridavailabilitypct.mean():.2f}%",None),
-                ("Transmission Loss",f"{df.transmissionlosspct.mean():.2f}%",None),
-                ("Outages",f"{df.outagecount.sum():,.2f}",None),
-                ("SAIDI",f"{df.saidi_hours.mean():.2f} hours",None)])
-    a,b=st.columns(2)
+
+def render_grid(start_d, end_d, state):
+    page_heading("Transmission & Distribution", "Meters, utility accounts, load factor and peak demand across properties.")
+    energy = _portfolio_energy("grid", year=False)
+    if energy is None:
+        return
+    selected = energy.attrs.get("property_filter", "All Properties")
+    meters = get_property_meters_all().copy()
+    accounts = get_property_accounts_all().copy()
+    if selected != "All Properties":
+        meters = meters[meters["property_name"].astype(str) == selected]
+        accounts = accounts[accounts["property_name"].astype(str) == selected]
+    smart_pct = _is_true(meters["is_smart_meter"]).mean() * 100 if len(meters) else float("nan")
+    peak = energy["peak_demand_quantity"].max()
+    peak_unit = energy.loc[energy["peak_demand_quantity"] == peak, "peak_demand_unit"].dropna().astype(str).head(1)
+    metric_row([
+        ("Meters", f"{meters['meter_id'].nunique():,}", None),
+        ("Utility Accounts", f"{accounts['utility_account_id'].nunique():,}", None),
+        ("Smart Meters", f"{smart_pct:,.1f}%" if pd.notna(smart_pct) else "—", "Share of meters flagged as smart meters"),
+        ("Avg Load Factor", f"{energy['load_factor_pct'].mean():,.1f}%" if energy["load_factor_pct"].notna().any() else "—", None),
+        ("Peak Demand", (f"{peak:,.0f} {peak_unit.iloc[0] if len(peak_unit) else ''}".strip() if pd.notna(peak) else "—"), None),
+    ])
+    a, b = st.columns(2)
     with a:
-        trend=df.groupby("date",as_index=False)["gridavailabilitypct"].mean(); trend["drill_date"]=trend["date"].astype(str)
-        fig=px.line(trend,x="date",y="gridavailabilitypct",markers=True,custom_data=["drill_date"],title="Grid availability trend")
-        df["drill_date"]=df["date"].astype(str)
-        plotly_drilldown(fig,df,"grid_trend_detail","grid performance by date","drill_date")
+        meters["commodity_name"] = meters["commodity_name"].fillna("Unspecified")
+        meters["meter_status"] = meters["meter_status"].fillna("Unspecified")
+        by_comm = meters.groupby(["commodity_name", "meter_status"], as_index=False).size()
+        fig = px.bar(by_comm, x="commodity_name", y="size", color="meter_status", custom_data=["commodity_name"],
+                     title="Meters by commodity and status")
+        plotly_drilldown(fig, meters, "grid_meter_detail", "meters by commodity", "commodity_name")
     with b:
-        state_loss=df.groupby("statename",as_index=False)["transmissionlosspct"].mean()
-        fig=px.bar(state_loss,x="statename",y="transmissionlosspct",custom_data=["statename"],title="Average transmission loss by state")
-        plotly_drilldown(fig,df,"grid_state_detail","grid records by state","statename")
-    show_df(df,"Grid performance detail")
+        lf = (energy.dropna(subset=["load_factor_pct"]).groupby("month", as_index=False)["load_factor_pct"].mean())
+        if lf.empty:
+            st.info("No load factor values are recorded for this selection.")
+        else:
+            lf["drill_month"] = lf["month"].dt.strftime("%Y-%m")
+            fig = px.line(lf, x="month", y="load_factor_pct", markers=True, custom_data=["drill_month"],
+                          title="Average load factor by month (%)")
+            plotly_drilldown(fig, _energy_detail(energy), "grid_lf_detail", "usage by month", "drill_month")
+    show_df(meters, "Meter detail")
 
-def render_assets(start_d,end_d,state):
-    page_heading("Asset Management","Asset availability, health score, downtime, maintenance and operational status.")
-    df=get_asset_data(start_d,end_d,state)
-    if df.empty:
-        st.info("No asset performance records for the selected filters."); return
-    metric_row([("Average Availability",f"{df.availabilitypct.mean():.2f}%",None),
-                ("Average Health Score",f"{df.assethealthscore.mean():.2f}",None),
-                ("Downtime",f"{df.downtimehours.sum():,.2f} hours",None),
-                ("Maintenance Events",f"{df.maintenanceevents.sum():,.2f}",None)])
-    a,b=st.columns(2)
+
+def render_assets(start_d, end_d, state):
+    page_heading("Asset Management", "Meters, utility accounts and contracts for each property.")
+    names = sorted(get_property_list()["property_name"].dropna().astype(str).unique())
+    selected = st.selectbox("Property", ["All Properties"] + names, key="assets_property")
+    meters = get_property_meters_all().copy()
+    accounts = get_property_accounts_all().copy()
+    contracts = get_all_contracts().copy()
+    if selected != "All Properties":
+        meters = meters[meters["property_name"].astype(str) == selected]
+        accounts = accounts[accounts["property_name"].astype(str) == selected]
+        contracts = contracts[contracts["property_name"].astype(str) == selected]
+    if meters.empty and accounts.empty:
+        st.info("No meters or utility accounts match the selected property."); return
+    active_accounts = accounts["account_status"].astype(str).str.lower().eq("active").sum() if len(accounts) else 0
+    metric_row([
+        ("Meters", f"{meters['meter_id'].nunique():,}", None),
+        ("Utility Accounts", f"{accounts['utility_account_id'].nunique():,}", None),
+        ("Active Accounts", f"{int(active_accounts):,}", None),
+        ("Contracts", f"{contracts['contract_id'].nunique():,}" if "contract_id" in contracts.columns else "0", None),
+    ])
+    meters["meter_status"] = meters["meter_status"].fillna("Unspecified")
+    meters["meter_type"] = meters["meter_type"].fillna("Unspecified")
+    a, b = st.columns(2)
     with a:
-        asset_health=df.groupby("assetname",as_index=False)["assethealthscore"].mean()
-        fig=px.bar(asset_health,x="assetname",y="assethealthscore",color="assethealthscore",custom_data=["assetname"],title="Asset health score")
-        plotly_drilldown(fig,df,"asset_health_detail","asset performance","assetname")
+        status = meters.groupby("meter_status", as_index=False).size()
+        fig = px.pie(status, names="meter_status", values="size", hole=.55, custom_data=["meter_status"],
+                     title="Meter status")
+        plotly_drilldown(fig, meters, "asset_status_detail", "meters by status", "meter_status")
     with b:
-        status=df.groupby("operationalstatus",as_index=False).size()
-        fig=px.pie(status,names="operationalstatus",values="size",hole=.55,custom_data=["operationalstatus"],title="Operational status")
-        plotly_drilldown(fig,df,"asset_status_detail","asset operational status","operationalstatus")
-    show_df(df,"Asset performance detail")
+        by_type = meters.groupby("meter_type", as_index=False).size()
+        fig = px.bar(by_type, x="meter_type", y="size", custom_data=["meter_type"], title="Meters by type")
+        plotly_drilldown(fig, meters, "asset_type_detail", "meters by type", "meter_type")
+    show_df(meters, "Meter inventory")
+    show_df(accounts, "Utility accounts")
 
-def render_sustainability(start_d,end_d,state):
-    page_heading("Sustainability","Carbon emissions, emission factors and carbon reduction targets.")
-    df=get_sustainability_data(start_d,end_d,state)
-    if df.empty:
-        st.info("No carbon emissions records for the selected filters."); return
-    metric_row([("Emissions",f"{df.emissions_tco2e.sum():,.2f} tCO₂e",None),
-                ("Energy Generated",f"{df.energygenerated_mwh.sum():,.2f} MWh",None),
-                ("Avg Emission Factor",f"{df.emissionfactor_tco2e_per_mwh.mean():.2f} tCO₂e/MWh",None),
-                ("Carbon Reduction Target",f"{df.carbonreductiontargetpct.mean():.2f}%",None)])
-    a,b=st.columns(2)
+
+def _forecast_months(monthly, periods=6):
+    """Linear trend (plus a month-of-year pattern when there are 2+ years of history). Returns None if too little data."""
+    s = monthly.dropna().sort_index()
+    if len(s) < 6:
+        return None
+    full = pd.date_range(s.index.min(), s.index.max(), freq="MS")
+    s = s.reindex(full).interpolate()
+    y = s.to_numpy(dtype=float)
+    x = np.arange(len(y))
+    slope, intercept = np.polyfit(x, y, 1)
+    future = pd.date_range(s.index.max() + pd.offsets.MonthBegin(1), periods=periods, freq="MS")
+    pred = intercept + slope * np.arange(len(y), len(y) + periods)
+    if len(y) >= 24:
+        resid = y - (intercept + slope * x)
+        by_month = pd.Series(resid, index=s.index.month).groupby(level=0).mean()
+        pred = pred + np.array([by_month.get(m, 0.0) for m in future.month])
+    return pd.Series(np.maximum(pred, 0.0), index=future), float(slope)
+
+
+def _forecast_chart(actual, forecast, title, key):
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(x=actual.index, y=actual.values, mode="lines+markers", name="Actual"))
+    joined_x = [actual.index[-1]] + list(forecast.index)
+    joined_y = [actual.values[-1]] + list(forecast.values)
+    fig.add_trace(go.Scatter(x=joined_x, y=joined_y, mode="lines+markers", name="Forecast", line=dict(dash="dash")))
+    fig.update_layout(title=title, xaxis_title="Month", margin=dict(l=10, r=10, t=50, b=10))
+    st.plotly_chart(format_plotly_numbers(fig), use_container_width=True, key=key)
+
+
+def render_forecasting(start_d, end_d, state):
+    page_heading("Forecasting & Analytics", "Monthly cost and usage trends with a simple six-month projection.")
+    energy = _portfolio_energy("fc", year=False)
+    if energy is None:
+        return
+    st.caption("The projection continues each series' linear trend (with the month-of-year pattern when there are two or more years of history). It is a planning estimate, not a statistical model.")
+    cost_m = energy.groupby("month")["cost_amount"].sum()
+    cost_fc = _forecast_months(cost_m)
+    label = _commodity_picker(energy, "fc_commodity")
+    use_m = energy[energy["commodity_label"] == label].groupby("month")["usage_quantity"].sum()
+    use_fc = _forecast_months(use_m)
+    if cost_fc is None or use_fc is None:
+        st.info("At least six months of history are needed to project a trend."); return
+    cost_pred, cost_slope = cost_fc
+    use_pred, use_slope = use_fc
+    last12 = cost_m.tail(12)
+    metric_row([
+        ("Forecast Cost (6 months)", fmt_usd(cost_pred.sum()), "Sum of the six projected months"),
+        ("Avg Monthly Cost (last 12)", fmt_usd(last12.mean()), None),
+        ("Cost Trend per Month", ("+" if cost_slope >= 0 else "-") + fmt_usd(abs(cost_slope)), None),
+        (f"Forecast Usage (6 months)", f"{use_pred.sum():,.0f} {label.split('(')[-1].rstrip(')') if '(' in label else ''}".strip(), label),
+    ])
+    a, b = st.columns(2)
     with a:
-        em_source=df.groupby("energysource",as_index=False)["emissions_tco2e"].sum()
-        fig=px.bar(em_source,x="energysource",y="emissions_tco2e",color="energysource",custom_data=["energysource"],title="Emissions by energy source")
-        plotly_drilldown(fig,df,"em_source_detail","emissions by energy source","energysource")
+        _forecast_chart(cost_m, cost_pred, "Monthly energy cost and projection (USD)", "fc_cost_chart")
     with b:
-        trend=df.groupby("date",as_index=False)["emissions_tco2e"].sum()
-        trend["drill_date"]=trend["date"].astype(str)
-        fig=px.line(trend,x="date",y="emissions_tco2e",markers=True,custom_data=["drill_date"],title="Emissions trend")
-        df["drill_date"]=df["date"].astype(str)
-        plotly_drilldown(fig,df,"em_trend_detail","emissions by date","drill_date")
-    show_df(df,"Emissions detail")
+        _forecast_chart(use_m, use_pred, f"Monthly usage and projection: {label}", "fc_usage_chart")
+    proj = pd.DataFrame({"Month": cost_pred.index.strftime("%Y-%m"), "Projected Cost": cost_pred.values,
+                         f"Projected Usage ({label})": use_pred.reindex(cost_pred.index).values})
+    show_df(proj, "Six-month projection")
 
-def render_costs(start_d,end_d,state):
-    page_heading("Energy Cost & Trading","Energy purchases, unit costs, revenue and gross margin in US Dollars.")
-    df=get_cost_data(start_d,end_d,state)
-    if df.empty:
-        st.info("No energy cost records for the selected filters."); return
-    metric_row([("Purchased Energy",f"{df.energypurchased_mwh.sum():,.2f} MWh",None),
-                ("Total Cost",fmt_usd(df.totalcost_inr.sum()),None),
-                ("Revenue",fmt_usd(df.revenue_inr.sum()),None),
-                ("Gross Margin",fmt_usd(df.grossmargin_inr.sum()),None)])
-    a,b=st.columns(2)
+
+def render_sustainability(start_d, end_d, state):
+    page_heading("Sustainability", "Carbon emissions by property, commodity and month.")
+    energy = _portfolio_energy("sus")
+    if energy is None:
+        return
+    total_t = energy["emissions_tco2e"].sum()
+    area = energy.drop_duplicates("property_id")["gross_area_sqft"].sum()
+    top = energy.groupby("commodity_name")["emissions_tco2e"].sum().sort_values(ascending=False)
+    metric_row([
+        ("Carbon Emissions", f"{total_t:,.2f} tCO₂e", "Converted from recorded kg CO₂e"),
+        ("Emissions Intensity", f"{energy['emissions_kg_co2e'].sum() / area:,.2f} kg CO₂e/sq ft" if area and area > 0 else "—", "Emissions per gross square foot of the selected properties"),
+        ("Largest Source", str(top.index[0]) if len(top) and top.iloc[0] > 0 else "—", None),
+        ("Properties", f"{energy['property_name'].nunique():,}", None),
+    ])
+    detail = _energy_detail(energy)
+    a, b = st.columns(2)
     with a:
-        cost_source=df.groupby("energysource",as_index=False)["totalcost_inr"].sum()
-        fig=px.bar(cost_source,x="energysource",y="totalcost_inr",color="energysource",custom_data=["energysource"],title="Cost by source")
-        plotly_drilldown(fig,df,"cost_source_detail","energy cost by source","energysource")
+        by_comm = energy.groupby("commodity_name", as_index=False)["emissions_tco2e"].sum()
+        fig = px.bar(by_comm, x="commodity_name", y="emissions_tco2e", custom_data=["commodity_name"],
+                     title="Emissions by commodity (tCO₂e)")
+        plotly_drilldown(fig, detail, "sus_commodity_detail", "emissions by commodity", "commodity_name")
     with b:
-        cost_trend=df.groupby("date",as_index=False)[["totalcost_inr","revenue_inr"]].sum(); cost_trend["drill_date"]=cost_trend["date"].astype(str)
-        fig=px.line(cost_trend,x="date",y=["totalcost_inr","revenue_inr"],markers=True,custom_data=["drill_date"],title="Cost vs revenue")
-        df["drill_date"]=df["date"].astype(str)
-        plotly_drilldown(fig,df,"cost_trend_detail","energy cost by date","drill_date")
-    show_df(df,"Energy cost detail")
+        trend = energy.groupby("month", as_index=False)["emissions_tco2e"].sum()
+        trend["drill_month"] = trend["month"].dt.strftime("%Y-%m")
+        fig = px.line(trend, x="month", y="emissions_tco2e", markers=True, custom_data=["drill_month"],
+                      title="Emissions by month (tCO₂e)")
+        plotly_drilldown(fig, detail, "sus_month_detail", "emissions by month", "drill_month")
+    by_prop = (energy.groupby("property_name", as_index=False)["emissions_tco2e"].sum()
+               .sort_values("emissions_tco2e", ascending=False))
+    fig = px.bar(by_prop, x="property_name", y="emissions_tco2e", custom_data=["property_name"],
+                 title="Emissions by property (tCO₂e)")
+    plotly_drilldown(fig, detail, "sus_property_detail", "emissions by property", "property_name")
+    show_df(detail.drop(columns=["drill_month"]), "Emissions detail")
 
-def render_geography(start_d,end_d):
-    page_heading("Geographical Analysis","State-level energy generation, consumption, grid and location coordinates.")
-    df=get_state_data(start_d,end_d)
-    if df.empty:
-        st.info("No state dimension records found."); return
-    if {"latitude","longitude"}.issubset(df.columns):
-        fig=px.scatter_geo(df,lat="latitude",lon="longitude",hover_name="statename",
-                           size="generation_mwh",color="region",scope="usa",
-                           hover_data=["generation_mwh","consumption_mwh","gridavailabilitypct"])
-        fig.update_geos(fitbounds="locations",visible=False,showland=True,landcolor="#F2F7FB")
-        fig.update_layout(height=520,margin=dict(l=0,r=0,t=10,b=0))
-        plotly_drilldown(fig,df,"geo_state_detail","state energy summary","statekey")
-    show_df(df,"State-wise energy summary")
 
-def render_forecasting(start_d,end_d,state):
-    page_heading("Forecasting & Analytics","Forecast-ready actual energy trends using your current source tables.")
-    st.info("Your supplied schema does not include a forecast fact table or prediction columns. This page currently displays historical actuals; a Databricks ML forecast can be added when you approve a forecast table/model.")
-    df=get_generation_data(start_d,end_d,state)
-    if not df.empty:
-        trend=df.groupby("date",as_index=False)["generation_mwh"].sum()
-        trend["drill_date"]=trend["date"].astype(str)
-        fig=px.line(trend,x="date",y="generation_mwh",markers=True,custom_data=["drill_date"],title="Historical generation (actuals only)")
-        df["drill_date"]=df["date"].astype(str)
-        plotly_drilldown(fig,df,"forecast_actual_detail","historical generation by date","drill_date")
-        show_df(df,"Generation history")
+def render_costs(start_d, end_d, state):
+    page_heading("Energy Cost & Trading", "Energy cost by property, commodity and month, with approved budgets, in US dollars.")
+    energy = _portfolio_energy("cost")
+    if energy is None:
+        return
+    total = energy["cost_amount"].sum()
+    area = energy.drop_duplicates("property_id")["gross_area_sqft"].sum()
+    budgets = data_client().property_budget_portfolio_data()
+    budget_total = 0.0
+    if budgets is not None and not budgets.empty:
+        b = budgets[budgets["approval_status"].astype(str).str.lower().eq("approved")].copy()
+        if energy.attrs.get("year_filter", "All") != "All":
+            b = b[pd.to_numeric(b["fiscal_year"], errors="coerce") == int(energy.attrs["year_filter"])]
+        if energy.attrs.get("property_filter", "All Properties") != "All Properties":
+            b = b[b["property_name"].astype(str) == energy.attrs["property_filter"]]
+        budget_total = float(pd.to_numeric(b["budget_amount"], errors="coerce").fillna(0).sum())
+    metric_row([
+        ("Total Energy Cost", fmt_usd(total), "From property energy records"),
+        ("Cost per Sq Ft", f"${total / area:,.2f}" if area and area > 0 else "—", "Cost per gross square foot of the selected properties"),
+        ("Approved Budget", fmt_usd(budget_total), "Approved budgets only"),
+        ("Budget Used", f"{total / budget_total * 100:,.1f}%" if budget_total > 0 else "—", "Actual cost as a share of approved budget"),
+    ])
+    detail = _energy_detail(energy)
+    a, b2 = st.columns(2)
+    with a:
+        by_comm = energy.groupby("commodity_name", as_index=False)["cost_amount"].sum()
+        fig = px.bar(by_comm, x="commodity_name", y="cost_amount", custom_data=["commodity_name"],
+                     title="Cost by commodity (USD)")
+        plotly_drilldown(fig, detail, "cost_commodity_detail", "cost by commodity", "commodity_name")
+    with b2:
+        trend = energy.groupby("month", as_index=False)["cost_amount"].sum()
+        trend["drill_month"] = trend["month"].dt.strftime("%Y-%m")
+        fig = px.line(trend, x="month", y="cost_amount", markers=True, custom_data=["drill_month"],
+                      title="Monthly energy cost (USD)")
+        plotly_drilldown(fig, detail, "cost_month_detail", "cost by month", "drill_month")
+    by_prop = energy.groupby("property_name", as_index=False)["cost_amount"].sum().sort_values("cost_amount", ascending=False)
+    fig = px.bar(by_prop, x="property_name", y="cost_amount", custom_data=["property_name"],
+                 title="Cost by property (USD)")
+    plotly_drilldown(fig, detail, "cost_property_detail", "cost by property", "property_name")
+    show_df(detail.drop(columns=["drill_month"]), "Energy cost detail")
 
-def render_reports(start_d,end_d,state):
-    page_heading("Reports & Insights","Download filtered data from the Energy 360 business tables.")
-    report=st.selectbox("Select report",["Generation","Consumption","Grid Performance","Asset Performance","Carbon Emissions","Energy Cost"])
-    loaders={
-        "Generation":get_generation_data,"Consumption":get_consumption_data,
-        "Grid Performance":get_grid_data,"Asset Performance":get_asset_data,
-        "Carbon Emissions":get_sustainability_data,"Energy Cost":get_cost_data
-    }
-    df=loaders[report](start_d,end_d,state)
-    show_df(df,f"{report} report",10000)
+
+def render_geography(start_d, end_d):
+    page_heading("Geographical Analysis", "Property energy cost and emissions by state and location.")
+    energy = _portfolio_energy("geo", prop=False)
+    if energy is None:
+        return
+    props = (energy.groupby(["property_id", "property_name", "city", "state_code", "latitude", "longitude"], dropna=False, as_index=False)
+             .agg(energy_cost_usd=("cost_amount", "sum"), emissions_tco2e=("emissions_tco2e", "sum")))
+    states = (energy.groupby(["state_code"], dropna=False, as_index=False)
+              .agg(properties=("property_id", "nunique"), energy_cost_usd=("cost_amount", "sum"),
+                   emissions_tco2e=("emissions_tco2e", "sum")))
+    metric_row([
+        ("States", f"{states['state_code'].nunique():,}", None),
+        ("Properties", f"{props['property_id'].nunique():,}", None),
+        ("Energy Cost", fmt_usd(props["energy_cost_usd"].sum()), None),
+        ("Carbon Emissions", f"{props['emissions_tco2e'].sum():,.2f} tCO₂e", None),
+    ])
+    mapped = props.dropna(subset=["latitude", "longitude"])
+    if not mapped.empty:
+        fig = px.scatter_geo(mapped, lat="latitude", lon="longitude", hover_name="property_name",
+                             size="energy_cost_usd", color="state_code", scope="usa", custom_data=["property_name"],
+                             hover_data=["city", "energy_cost_usd", "emissions_tco2e"])
+        fig.update_geos(fitbounds="locations", visible=False, showland=True, landcolor="#F2F7FB")
+        fig.update_layout(height=520, margin=dict(l=0, r=0, t=10, b=0))
+        plotly_drilldown(fig, _energy_detail(energy), "geo_property_detail", "energy usage by property", "property_name")
+    else:
+        fig = px.bar(states, x="state_code", y="energy_cost_usd", title="Energy cost by state (USD)")
+        st.plotly_chart(format_plotly_numbers(fig), use_container_width=True, key="geo_state_cost")
+    show_df(states.sort_values("energy_cost_usd", ascending=False), "State summary")
+    show_df(props.drop(columns=["property_id"]).sort_values("energy_cost_usd", ascending=False), "Property locations")
+
+
+def render_reports(start_d, end_d, state):
+    page_heading("Reports & Insights", "Download property energy, meter, account, contract, budget and savings data.")
+    report = st.selectbox("Select report", ["Energy Usage", "Meters", "Utility Accounts", "Contracts", "Budgets", "Savings Initiatives"],
+                          key="reports_choice")
+    if report == "Energy Usage":
+        df = _energy_detail(_prepare_energy(get_property_energy_all())).drop(columns=["drill_month"])
+    elif report == "Meters":
+        df = get_property_meters_all()
+    elif report == "Utility Accounts":
+        df = get_property_accounts_all()
+    elif report == "Contracts":
+        df = get_all_contracts()
+    elif report == "Budgets":
+        df = data_client().property_budget_portfolio_data()
+    else:
+        df = data_client().property_savings_portfolio_data()
+    show_df(df, f"{report} report", 10000)
 
 
 def render_contract_management(property_id, meters):
