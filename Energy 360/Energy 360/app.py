@@ -1989,7 +1989,32 @@ _HERO_FINAL_CSS = """<style>
 [data-testid="stMainBlockContainer"] > [data-testid="stVerticalBlock"] > [data-testid="stElementContainer"]:has(> [data-testid="stMarkdown"] style):not(:has(.hero-banner)) { display: none !important; }
 [data-testid="stMainBlockContainer"] > [data-testid="stVerticalBlock"] { gap: 0.9rem; }
 [data-testid="stMainBlockContainer"] > [data-testid="stVerticalBlock"] > *:has(.hero-banner) { margin-bottom: 0.25rem; }
-.hero-banner { margin-top: 0 !important; }
+/* Card-style header: rounded, inset, accent bar, icon + title, photo fading in from the right. */
+[data-testid="stMainBlockContainer"] div.hero-banner {
+    position: relative; overflow: hidden; display: flex; align-items: center;
+    margin: 8px 0 0.25rem !important; min-height: 124px !important; padding: 16px 28px 16px 34px !important;
+    border: 0 !important; border-left: 0 !important; border-radius: 16px !important;
+    background-color: #0A2F57 !important;
+    background-image: linear-gradient(90deg, #072746 0%, #0A3560 54%, rgba(10,53,96,.85) 60%, rgba(10,53,96,.45) 68%, rgba(10,53,96,0) 80%),
+                      var(--hero-img, none) !important;
+    background-repeat: no-repeat, no-repeat !important;
+    background-position: left center, right center !important;
+    background-size: 100% 100%, 48% 100% !important;
+    box-shadow: 0 6px 18px rgba(8,36,66,.18);
+}
+[data-testid="stMainBlockContainer"] div.hero-banner:after { display: none !important; background-image: none !important; content: none !important; }
+[data-testid="stMainBlockContainer"] div.hero-banner:before {
+    content: ""; position: absolute; left: 16px; top: 50%; transform: translateY(-50%);
+    width: 4px; height: 56%; border-radius: 4px; background: #22D3EE; display: block !important;
+}
+[data-testid="stMainBlockContainer"] .hero-banner .hero-content { max-width: 52% !important; text-shadow: none !important; }
+[data-testid="stMainBlockContainer"] .hero-banner .hero-content .hero-title {
+    display: flex !important; align-items: center; gap: 12px; color: #FFFFFF !important;
+    font-size: 1.7rem !important; font-weight: 750 !important; letter-spacing: -.3px !important; line-height: 1.2 !important;
+}
+.hero-icon { width: 30px; height: 30px; flex: 0 0 auto; stroke: #22D3EE; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+[data-testid="stMainBlockContainer"] .hero-banner .hero-subtitle { color: #E6F0F8 !important; font-size: .92rem !important; line-height: 1.45 !important; margin-top: 8px !important; }
+@media (max-width: 900px) { [data-testid="stMainBlockContainer"] .hero-banner .hero-content { max-width: 80% !important; } [data-testid="stMainBlockContainer"] .hero-banner .hero-title { font-size: 1.3rem !important; } }
 /* Sidebar collapse / expand: grey arrow only, no box. */
 button[data-testid="stExpandSidebarButton"],
 [data-testid="stSidebarCollapseButton"] button,
@@ -2017,6 +2042,37 @@ button[aria-label*="sidebar" i]:hover * { color: #C2CCD9 !important; }
 </style>"""
 
 
+_HERO_ICONS = {
+    "Executive Dashboard": '<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/>',
+    "Property Energy Management": '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/>',
+    "Energy Compliance": '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6l-8-3z"/><path d="m9 12 2 2 4-4"/>',
+    "Budgets / Savings": '<circle cx="12" cy="12" r="9"/><path d="M14.5 9.2c-.4-.8-1.300-1.200-2.500-1.200-1.500 0-2.500.7-2.500 1.800 0 2.400 5 1.200 5 3.600 0 1.100-1.100 1.800-2.500 1.800-1.200 0-2.100-.4-2.500-1.200M12 6.500v1.500M12 16v1.500"/>',
+    "Contract Portfolio": '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h6"/>',
+    "Energy Generation": '<path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/>',
+    "Transmission & Distribution": '<path d="M12 2v6M6 8h12M8 8l-3 14M16 8l3 14M9 14h6"/>',
+    "Energy Consumption": '<path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M22 20H2"/>',
+    "Asset Management": '<path d="M14.700 6.300a4 4 0 0 0-5 5L3 18l3 3 6.700-6.700a4 4 0 0 0 5-5l-2.500 2.500-2.400-.6-.6-2.400z"/>',
+    "Forecasting & Analytics": '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>',
+    "Sustainability": '<path d="M5 19c0-9 5-14 15-15 0 10-5 15-14 15"/><path d="M5 19c3-5 6-8 10-10"/>',
+    "Energy Cost & Trading": '<circle cx="12" cy="12" r="9"/><path d="M14.500 9.200c-.4-.8-1.300-1.200-2.500-1.200-1.500 0-2.500.7-2.500 1.800 0 2.400 5 1.200 5 3.600 0 1.100-1.100 1.800-2.500 1.800-1.200 0-2.100-.4-2.500-1.200M12 6.500v1.500M12 16v1.500"/>',
+    "Geographical Analysis": '<path d="M12 21s7-6 7-11a7 7 0 0 0-14 0c0 5 7 11 7 11z"/><circle cx="12" cy="10" r="2.500"/>',
+    "Reports & Insights": '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h6"/>',
+}
+
+
+@st.cache_resource(show_spinner=False)
+def _hero_image_css():
+    """Header photo shipped with the app (assets/hero_energy.jpg), inlined once so it never depends on an external site."""
+    import base64
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "hero_energy.jpg")
+    try:
+        with open(path, "rb") as fh:
+            data = base64.b64encode(fh.read()).decode("ascii")
+        return f"<style>:root {{ --hero-img: url('data:image/jpeg;base64,{data}'); }}</style>"
+    except OSError:
+        return ""
+
+
 def render_hero(page):
     page_subtitles = {
         "Executive Dashboard": "United States energy generation, consumption, grid, asset and sustainability performance.",
@@ -2036,9 +2092,9 @@ def render_hero(page):
     }
     subtitle = page_subtitles.get(page, page_subtitles["Executive Dashboard"])
     st.markdown(
-        _HERO_FINAL_CSS +
+        _HERO_FINAL_CSS + _hero_image_css() +
         f'<div class="hero-banner"><div class="hero-content">'
-        f'<div class="hero-title">{page}</div>'
+        f'<div class="hero-title"><svg class="hero-icon" viewBox="0 0 24 24" aria-hidden="true">{_HERO_ICONS.get(page, _HERO_ICONS["Executive Dashboard"])}</svg><span>{page}</span></div>'
         f'<div class="hero-subtitle">{subtitle}</div>'
         f'</div></div>',
         unsafe_allow_html=True,
