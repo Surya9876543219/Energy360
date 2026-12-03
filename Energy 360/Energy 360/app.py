@@ -2127,6 +2127,17 @@ def page_heading(title, subtitle):
     return None
 
 def metric_row(items):
+    # A value that lists several units ("2,697,267 kWh · 13,990 therm") cannot fit on one line of a normal
+    # metric card, so that row is drawn as equal-height cards with one unit per line.
+    if any(isinstance(v, str) and " · " in v for _, v, _ in items):
+        cards = []
+        for label, value, help_text in items:
+            lines = "".join(f'<div class="kpi-line">{html.escape(part)}</div>' for part in str(value).split(" · "))
+            tip = f' title="{html.escape(str(help_text), quote=True)}"' if help_text else ""
+            mark = f'<span class="kpi-help"{tip}>?</span>' if help_text else ""
+            cards.append(f'<div class="kpi-card"><div class="kpi-label">{html.escape(str(label))}{mark}</div>{lines}</div>')
+        st.markdown(f'<div class="kpi-grid" style="--kpi-cols:{len(items)}">{"".join(cards)}</div>', unsafe_allow_html=True)
+        return
     cols = st.columns(len(items))
     for col, (label, value, help_text) in zip(cols, items):
         with col:
@@ -2291,9 +2302,19 @@ button[data-testid="stExpandSidebarButton"]:hover,
     font-size: clamp(1rem, 1.3vw, 1.45rem) !important; line-height: 1.2 !important;
 }
 /* Less empty space between the sidebar and the page content. */
-section[data-testid="stMain"] div[data-testid="stMainBlockContainer"] {
-    padding-left: 0.75rem !important; padding-right: 1rem !important;
+.stApp [data-testid="stMain"] [data-testid="stMainBlockContainer"],
+.stApp [data-testid="stMain"] .block-container,
+.stApp section.main .block-container {
+    padding-left: 0.5rem !important; padding-right: 1rem !important;
 }
+.stApp [data-testid="stMain"] [data-testid="stMainBlockContainer"] div.hero-banner { margin-left: 0 !important; }
+/* KPI row with multi-unit values: equal-height cards, one unit per line, nothing clipped. */
+.kpi-grid { display: grid; grid-template-columns: repeat(var(--kpi-cols, 6), minmax(0, 1fr)); gap: 1rem; align-items: stretch; }
+.kpi-card { background: #FFFFFF; border: 1px solid #DCE6EF; border-radius: 13px; padding: 12px 14px; box-shadow: 0 3px 12px rgba(22,55,82,.045); min-width: 0; }
+.kpi-label { font-size: 0.78rem; font-weight: 600; color: #3A4756; line-height: 1.3; margin-bottom: 4px; display: flex; align-items: center; gap: 6px; }
+.kpi-help { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; border: 1px solid #8A97A8; border-radius: 50%; font-size: 0.6rem; color: #8A97A8; cursor: help; }
+.kpi-line { font-size: clamp(1rem, 1.3vw, 1.45rem); font-weight: 700; color: #1B2A3A; line-height: 1.3; white-space: nowrap; font-variant-numeric: tabular-nums; }
+@media (max-width: 1100px) { .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 </style>"""
 
 
