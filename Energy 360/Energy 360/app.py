@@ -17,6 +17,226 @@ from services.databricks_data import EnergyData, DataAccessError
 
 st.set_page_config(page_title="Energy 360 | Enterprise Energy Management", page_icon="⚡", layout="wide", initial_sidebar_state="expanded")
 
+# ------------------------- Readable labels -------------------------
+# Column headers and text values such as "dallas_property" or "energysource" are shown as
+# "Dallas Property" / "Energy Source" in every table and chart. Underlying data is not changed.
+_LABEL_WORDS = {
+    "energy", "source", "sources", "state", "states", "name", "names", "asset", "assets", "health", "score", "type",
+    "performance", "id", "availability", "capacity", "utilization", "carbon", "reduction", "target", "consumer",
+    "sector", "consumption", "cost", "costs", "record", "records", "emission", "emissions", "generation", "grid",
+    "color", "operational", "status", "outage", "count", "peak", "load", "factor", "plant", "plants", "key", "code",
+    "table", "transmission", "loss", "variance", "total", "revenue", "date", "time", "month", "year", "latitude",
+    "longitude", "property", "properties", "meter", "meters", "account", "accounts", "contract", "contracts",
+    "vendor", "supplier", "commodity", "usage", "unit", "number", "budget", "actual", "savings", "initiative",
+    "category", "compliance", "standard", "report", "reports", "obligation", "amount", "days", "remaining", "end",
+    "start", "description", "city", "address", "line", "postal", "manager", "area", "gross", "fiscal", "quarter",
+    "week", "day", "hour", "region", "level", "price", "rate", "rates", "value", "estimated", "annual", "payment",
+    "invoice", "order", "purchase", "bill", "reading", "gas", "water", "electricity", "power", "solar", "wind",
+    "hydro", "coal", "nuclear", "thermal", "renewable", "intensity", "demand", "supply", "current", "previous",
+    "next", "due", "submission", "submitted", "created", "updated", "modified", "net", "avg", "min", "max", "sum",
+    "mean", "rank", "tier", "grade", "risk", "alert", "severity", "priority", "owner", "notes", "note", "comment",
+    "flag", "active", "inactive", "reference", "ref", "clean", "fossil", "mix", "share", "growth", "forecast",
+    "planned", "realized", "approved", "variance", "duration", "expiry", "expiring", "expiration", "renewal",
+    "term", "terms", "period", "reporting", "benchmark", "benchmarking", "threshold", "limit", "limits",
+    "scope", "kind", "group", "class", "size", "weight", "height", "width", "length", "distance", "speed",
+    "temperature", "pressure", "voltage", "current", "frequency", "output", "input", "efficiency", "uptime",
+    "downtime", "maintenance", "inspection", "last", "first", "full", "short", "long", "high", "low", "average",
+    "median", "percent", "percentage", "ratio", "index", "volume", "quantity", "balance", "tax", "fee", "fees",
+    "discount", "credit", "debit", "invoice", "paid", "unpaid", "overdue", "open", "closed", "pending",
+    "complete", "completed", "country", "county", "zip", "phone", "email", "website", "contact", "title",
+    "label", "tag", "tags", "parent", "child", "child", "sub", "main", "primary", "secondary", "service",
+    "services", "site", "sites", "location", "building", "floor", "unit", "units", "tenant", "tenants",
+    "load", "demand", "billing", "bills", "bill", "tariff", "schedule", "scheduled", "by", "at", "of", "to",
+    "in", "on", "and", "per", "the", "is", "no", "has", "from", "with", "without", "for", "or", "vs",
+    "us", "kw", "mw", "inr", "usd", "mwh", "kwh", "ccf", "therm", "pct", "sqft", "co2", "tco2e", "kg",
+    "natural", "online", "offline", "dallas", "chicago", "houston", "austin", "denver", "boston", "seattle", "phoenix", "atlanta",
+    "miami", "texas", "california", "florida", "york", "angeles", "francisco", "diego", "portland",
+}
+_LABEL_CASE = {
+    "id": "ID", "inr": "INR", "usd": "USD", "mwh": "MWh", "kwh": "kWh", "ccf": "CCF", "pct": "%", "sqft": "Sq Ft",
+    "co2": "CO2", "tco2e": "tCO2e", "us": "US", "gp": "GP", "kpi": "KPI", "url": "URL", "sql": "SQL", "kw": "kW",
+    "mw": "MW", "kg": "kg", "ytd": "YTD", "mtd": "MTD", "yoy": "YoY", "vs": "vs", "by": "by", "per": "per",
+    "of": "of", "to": "to", "at": "at", "in": "in", "on": "on", "and": "and", "the": "the", "or": "or",
+    "for": "for", "from": "from", "with": "with", "no": "No",
+}
+_SMALL_WORDS = {"by", "per", "of", "to", "at", "in", "on", "and", "the", "or", "for", "from", "with", "vs"}
+_SEG_CACHE = {}
+_WORD_ENDINGS = {"ation", "tion", "ings", "ment", "ness", "ity", "ance", "ence", "able", "ible", "ious", "ally"}
+
+
+def _segment_lower(token, allow_unknown=False):
+    """Split a run-together lowercase word ('energysource') into known words, or return None.
+    With allow_unknown, one unrecognised chunk (e.g. a city name) may sit next to known words:
+    'dallasproperty' -> ['dallas', 'property']."""
+    key = (token, allow_unknown)
+    if key in _SEG_CACHE:
+        return _SEG_CACHE[key]
+    n = len(token)
+    INF = 10 ** 9
+    cost = [INF] * (n + 1)
+    path = [None] * (n + 1)
+    cost[0] = 0
+    path[0] = []
+    for i in range(1, n + 1):
+        for j in range(max(0, i - 14), i):
+            if cost[j] >= INF:
+                continue
+            piece = token[j:i]
+            if allow_unknown:
+                is_known = piece in _LABEL_WORDS and (len(piece) >= 3 or piece == "id") and piece not in _SMALL_WORDS
+            else:
+                is_known = piece in _LABEL_WORDS
+            if is_known:
+                c = cost[j] + 1
+            elif allow_unknown and len(piece) >= 4 and piece not in _WORD_ENDINGS:
+                c = cost[j] + 12 + 2 * len(piece)
+            else:
+                continue
+            if c < cost[i]:
+                cost[i] = c
+                path[i] = path[j] + [piece]
+    result = path[n] if n and cost[n] < INF else None
+    if result and allow_unknown:
+        unknown = [w for w in result if w not in _LABEL_WORDS]
+        known_len = sum(len(w) for w in result if w in _LABEL_WORDS)
+        if len(unknown) > 1 or known_len < 5:
+            result = None
+    _SEG_CACHE[key] = result
+    return result
+
+
+def _label_word(word, first=False):
+    low = word.lower()
+    if low in _LABEL_CASE and (word == low or word.isupper()):
+        if low in _SMALL_WORDS:
+            return _LABEL_CASE[low].capitalize() if first else low
+        return _LABEL_CASE[low]
+    if word.isalpha() and word.isupper() and len(word) > 3:
+        return word.capitalize()         # SYNTHETIC -> Synthetic (short ones like US stay as written)
+    if any(ch.isupper() for ch in word):
+        return word
+    return word.capitalize()
+
+
+def prettify_label(text, is_header=True):
+    """'dallas_property' -> 'Dallas Property'; 'energysource' -> 'Energy Source'; 'statename' -> 'State Name'."""
+    if not isinstance(text, str):
+        return text
+    s = text.strip()
+    if not s:
+        return text
+    if "_" not in s and " " in s:
+        return text                      # already readable
+    if not re.fullmatch(r"[A-Za-z0-9_]+", s):
+        return text                      # ids, urls, dates, formulas: leave alone
+    if "_" not in s and not is_header:
+        # Values: only split long all-lowercase compounds that fully match known words.
+        if not re.fullmatch(r"[a-z]{8,}", s):
+            return text
+        parts = _segment_lower(s)
+        if not parts or len(parts) < 2:
+            return text
+        return " ".join(_label_word(p, i == 0) for i, p in enumerate(parts))
+    s = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", s)   # camelCase -> camel_Case
+    words = []
+    for tok in [t for t in s.split("_") if t]:
+        if re.fullmatch(r"[a-z]+", tok) and len(tok) >= 6:
+            parts = _segment_lower(tok) or _segment_lower(tok, allow_unknown=True)
+            words.extend(parts if parts else [tok])
+        else:
+            words.append(tok)
+    return " ".join(_label_word(w, i == 0) for i, w in enumerate(words))
+
+
+def prettify_value(value):
+    return prettify_label(value, is_header=False) if isinstance(value, str) else value
+
+
+def _is_text_column(series):
+    return series.dtype == object or pd.api.types.is_string_dtype(series.dtype)
+
+
+def _prettify_table(data):
+    from pandas.io.formats.style import Styler
+    if isinstance(data, Styler):
+        df = data.data
+        data.format_index(lambda c: prettify_label(c) if isinstance(c, str) else c, axis=1)
+        text_cols = [c for c in df.columns if _is_text_column(df[c])]
+        if text_cols:
+            data.format(lambda v: prettify_value(v) if isinstance(v, str) else v, subset=text_cols, na_rep="—")
+        return data
+    if isinstance(data, pd.DataFrame):
+        df = data.copy()
+        new_cols = [prettify_label(c) if isinstance(c, str) else c for c in df.columns]
+        if len(set(new_cols)) == len(new_cols):
+            df.columns = new_cols
+        for c in df.columns:
+            if _is_text_column(df[c]):
+                df[c] = df[c].map(lambda v: prettify_value(v) if isinstance(v, str) else v)
+        return df
+    return data
+
+
+def _prettify_figure(fig):
+    if not hasattr(fig, "for_each_xaxis"):
+        return fig
+    def _title(axis):
+        if axis.title is not None and axis.title.text:
+            axis.title.text = prettify_label(axis.title.text)
+    fig.for_each_xaxis(_title)
+    fig.for_each_yaxis(_title)
+    if fig.layout.legend is not None and fig.layout.legend.title is not None and fig.layout.legend.title.text:
+        fig.layout.legend.title.text = prettify_label(fig.layout.legend.title.text)
+    try:
+        cb = fig.layout.coloraxis.colorbar
+        if cb is not None and cb.title is not None and cb.title.text:
+            cb.title.text = prettify_label(cb.title.text)
+    except Exception:
+        pass
+    for trace in fig.data:
+        try:
+            if getattr(trace, "name", None):
+                trace.name = prettify_label(trace.name)
+            for attr in ("x", "y", "labels"):
+                vals = getattr(trace, attr, None)
+                if vals is not None and len(vals) and isinstance(vals[0], str):
+                    new_vals = [prettify_value(v) for v in vals]
+                    if new_vals != list(vals):
+                        setattr(trace, attr, new_vals)
+            template = getattr(trace, "hovertemplate", None)
+            if isinstance(template, str) and "=%{" in template:
+                trace.hovertemplate = re.sub(
+                    r"(?<![\w%])([A-Za-z][A-Za-z0-9_]*)=%\{",
+                    lambda m: prettify_label(m.group(1)) + "=%{",
+                    template,
+                )
+        except Exception:
+            continue
+    return fig
+
+
+if not getattr(st.dataframe, "_energy360_pretty", False):
+    _orig_st_dataframe = st.dataframe
+    _orig_st_plotly_chart = st.plotly_chart
+
+    def _pretty_dataframe(data=None, *args, **kwargs):
+        try:
+            data = _prettify_table(data)
+        except Exception:
+            pass
+        return _orig_st_dataframe(data, *args, **kwargs)
+
+    def _pretty_plotly_chart(figure_or_data=None, *args, **kwargs):
+        try:
+            _prettify_figure(figure_or_data)
+        except Exception:
+            pass
+        return _orig_st_plotly_chart(figure_or_data, *args, **kwargs)
+
+    _pretty_dataframe._energy360_pretty = True
+    st.dataframe = _pretty_dataframe
+    st.plotly_chart = _pretty_plotly_chart
+
 # ------------------------- Styling -------------------------
 st.markdown("""
 <style>
@@ -2039,6 +2259,30 @@ button[data-testid="stExpandSidebarButton"]:hover, [data-testid="stSidebarCollap
 button[aria-label*="sidebar" i]:hover { background: transparent !important; }
 button[data-testid="stExpandSidebarButton"]:hover *, [data-testid="stSidebarCollapseButton"] button:hover *,
 button[aria-label*="sidebar" i]:hover * { color: #C2CCD9 !important; }
+/* Sidebar collapsed: give the expand arrow its own row above the banner instead of sitting on the banner's corner. */
+.stApp:has(button[data-testid="stExpandSidebarButton"]) [data-testid="stMainBlockContainer"],
+.stApp:has([data-testid="stSidebarCollapsedControl"]) [data-testid="stMainBlockContainer"] {
+    padding-top: 3.6rem !important;
+}
+button[data-testid="stExpandSidebarButton"],
+[data-testid="stSidebarCollapsedControl"] button {
+    background: #FFFFFF !important; border: 1px solid #D3DFEA !important; border-radius: 10px !important;
+    box-shadow: 0 1px 4px rgba(8,36,66,.12) !important;
+    width: 34px !important; height: 34px !important; min-width: 34px !important; min-height: 34px !important;
+    display: flex !important; align-items: center !important; justify-content: center !important;
+}
+[data-testid="stSidebarCollapsedControl"] {
+    top: 10px !important; left: 14px !important; width: 34px !important; height: 34px !important;
+    min-width: 34px !important; min-height: 34px !important;
+}
+button[data-testid="stExpandSidebarButton"] *,
+[data-testid="stSidebarCollapsedControl"] button *,
+button[data-testid="stExpandSidebarButton"] svg, button[data-testid="stExpandSidebarButton"] svg *,
+[data-testid="stSidebarCollapsedControl"] button svg, [data-testid="stSidebarCollapsedControl"] button svg * {
+    color: #0A3560 !important; stroke: #0A3560 !important; fill: none !important;
+}
+button[data-testid="stExpandSidebarButton"]:hover,
+[data-testid="stSidebarCollapsedControl"] button:hover { background: #EAF2F9 !important; border-color: #B7CBDD !important; }
 </style>"""
 
 
@@ -3802,7 +4046,7 @@ def render_property_energy_management():
                 st.metric(
                     f"{row['commodity_name']} ({row['usage_unit']})",
                     fmt_num(row["total_usage"], 2),
-                    help=f"{int(row['records']):,.2f} usage records | {fmt_usd(row['total_cost'])}",
+                    help=f"{int(row['records']):,} usage records | {fmt_usd(row['total_cost'])}",
                 )
 
         view_mode = st.radio(
