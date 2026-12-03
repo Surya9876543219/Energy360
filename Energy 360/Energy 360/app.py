@@ -2283,6 +2283,17 @@ button[data-testid="stExpandSidebarButton"] svg, button[data-testid="stExpandSid
 }
 button[data-testid="stExpandSidebarButton"]:hover,
 [data-testid="stSidebarCollapsedControl"] button:hover { background: #EAF2F9 !important; border-color: #B7CBDD !important; }
+/* KPI cards: show the whole value (no "..."); long values wrap onto a second line and the font scales with the screen. */
+[data-testid="stMetric"], [data-testid="stMetric"] > div { min-width: 0 !important; overflow: visible !important; }
+[data-testid="stMetricValue"], [data-testid="stMetricValue"] div {
+    white-space: normal !important; overflow: visible !important; text-overflow: clip !important;
+    overflow-wrap: break-word !important; word-break: normal !important; max-width: 100% !important;
+    font-size: clamp(1rem, 1.3vw, 1.45rem) !important; line-height: 1.2 !important;
+}
+/* Less empty space between the sidebar and the page content. */
+section[data-testid="stMain"] div[data-testid="stMainBlockContainer"] {
+    padding-left: 0.75rem !important; padding-right: 1rem !important;
+}
 </style>"""
 
 
@@ -2609,9 +2620,7 @@ def render_dashboard(start_d, end_d, state):
             return f"{len(frame):,} records"
         grouped = (frame.assign(_unit=frame[unit_col].fillna("Unit not specified").astype(str))
                    .groupby("_unit")["usage_quantity"].sum().sort_values(ascending=False))
-        parts = [f"{value:,.0f} {unit}" for unit, value in grouped.head(2).items()]
-        if len(grouped) > 2:
-            parts.append(f"+{len(grouped)-2} more units")
+        parts = [f"{value:,.0f} {unit}" for unit, value in grouped.items()]
         return " · ".join(parts)
     energy_usage_display = usage_by_unit(energy.loc[~water_mask] if not energy.empty else energy)
     water_usage_display = usage_by_unit(energy.loc[water_mask] if not energy.empty else energy)
