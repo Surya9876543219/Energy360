@@ -426,7 +426,7 @@ div[class*="st-key-energy360_ai_launcher"] button {
 .js-plotly-plot .gtitle,
 .js-plotly-plot .gtitle text,
 .js-plotly-plot .gtitle tspan {
-    font-weight: 400 !important;
+    font-weight: 700 !important;
     text-transform: none !important;
 }
 /* Consistent bold Pascal Case headers throughout every app page. */
@@ -553,7 +553,7 @@ div[data-testid="stMetric"] { padding: 12px 14px !important; }
 .js-plotly-plot .legendtext, .js-plotly-plot .annotation-text {
     font-size: 11px !important;
 }
-.js-plotly-plot .gtitle { font-size: 15px !important; font-weight: 500 !important; }
+.js-plotly-plot .gtitle, .js-plotly-plot .gtitle text, .js-plotly-plot .gtitle tspan { font-size: 15px !important; font-weight: 700 !important; fill: #0B2A4A !important; }
 .js-plotly-plot .xtitle, .js-plotly-plot .ytitle {
     font-size: 12px !important;
     font-weight: 500 !important;
@@ -3438,9 +3438,10 @@ def render_geography(start_d, end_d):
     if not mapped.empty:
         fig = px.scatter_geo(mapped, lat="latitude", lon="longitude", hover_name="property_name",
                              size="energy_cost_usd", color="state_code", scope="usa", custom_data=["property_name"],
-                             hover_data=["city", "energy_cost_usd", "emissions_tco2e"])
+                             hover_data=["city", "energy_cost_usd", "emissions_tco2e"],
+                             title="Energy cost by property location (USD)")
         fig.update_geos(fitbounds="locations", visible=False, showland=True, landcolor="#F2F7FB")
-        fig.update_layout(height=520, margin=dict(l=0, r=0, t=10, b=0))
+        fig.update_layout(height=520)
         plotly_drilldown(fig, _energy_detail(energy), "geo_property_detail", "energy usage by property", "property_name")
     else:
         fig = px.bar(states, x="state_code", y="energy_cost_usd", title="Energy cost by state (USD)")
@@ -4504,6 +4505,7 @@ def render_property_energy_management():
         with left:
             if view_mode == "By commodity":
                 st.markdown('<div class="property-chart-section-heading">Energy Usage By Commodity</div>', unsafe_allow_html=True)
+                st.session_state["_last_subheader"] = "Energy Usage By Commodity"
                 usage_data = totals[["commodity_name", "usage_unit", "total_usage"]].copy()
                 usage_data["commodity_label"] = (
                     usage_data["commodity_name"].astype(str)
@@ -4553,6 +4555,7 @@ def render_property_energy_management():
         with right:
             if view_mode == "By commodity":
                 st.markdown('<div class="property-chart-section-heading">Energy Cost By Commodity</div>', unsafe_allow_html=True)
+                st.session_state["_last_subheader"] = "Energy Cost By Commodity"
                 cost_data = totals[["commodity_name", "total_cost"]].copy()
                 fig = px.bar(
                     cost_data, x="commodity_name", y="total_cost",
