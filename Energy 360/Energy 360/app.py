@@ -238,6 +238,7 @@ def _prettify_figure(fig):
 if not getattr(st.dataframe, "_energy360_pretty", False):
     _orig_st_dataframe = st.dataframe
     _orig_st_plotly_chart = st.plotly_chart
+    _orig_st_subheader = st.subheader
 
     def _pretty_dataframe(data=None, *args, **kwargs):
         try:
@@ -246,7 +247,29 @@ if not getattr(st.dataframe, "_energy360_pretty", False):
             pass
         return _orig_st_dataframe(data, *args, **kwargs)
 
+    def _title_words(text):
+        stop = {"by", "the", "and", "of", "vs", "usd", "to", "a", "per", "in"}
+        return {w for w in re.findall(r"[a-z]+", str(text).lower()) if w not in stop}
+
+    def _pretty_subheader(body, *args, **kwargs):
+        try:
+            st.session_state["_last_subheader"] = str(body)
+        except Exception:
+            pass
+        return _orig_st_subheader(body, *args, **kwargs)
+
     def _pretty_plotly_chart(figure_or_data=None, *args, **kwargs):
+        try:
+            title = getattr(getattr(figure_or_data.layout, "title", None), "text", None)
+            if title:
+                head = st.session_state.get("_last_subheader", "")
+                a, b = _title_words(title), _title_words(head)
+                if a and b and len(a & b) / min(len(a), len(b)) >= 0.6:
+                    figure_or_data.update_layout(title_text=None)   # the section heading already says it
+                elif not str(title).startswith("<b>"):
+                    figure_or_data.update_layout(title_text=f"<b>{title}</b>")
+        except Exception:
+            pass
         try:
             _prettify_figure(figure_or_data)
         except Exception:
@@ -257,6 +280,7 @@ if not getattr(st.dataframe, "_energy360_pretty", False):
     _pretty_dataframe._energy360_pretty = True
     st.dataframe = _pretty_dataframe
     st.plotly_chart = _pretty_plotly_chart
+    st.subheader = _pretty_subheader
 
 # ------------------------- Styling -------------------------
 st.markdown("""
@@ -4897,6 +4921,7 @@ try:
     page=filters()
     _previous_page = st.session_state.get("_last_rendered_page")
     st.session_state["_last_rendered_page"] = page
+    st.session_state["_last_subheader"] = ""
     if _previous_page is not None and _previous_page != page:
         # Switching tabs: hide the previous tab's visuals while the new one loads.
         st.markdown('<style>[data-testid="stMain"] [data-stale="true"]{display:none !important}</style>', unsafe_allow_html=True)
