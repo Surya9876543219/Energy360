@@ -2354,6 +2354,8 @@ button[data-testid="stExpandSidebarButton"]:hover,
 }
 .stApp [data-testid="stMain"] [data-testid="stMainBlockContainer"] div.hero-banner { margin-left: 0 !important; }
 /* Sidebar collapse arrow stays attached to the sidebar edge when the sidebar is resized. */
+[data-testid="stSidebar"] [data-testid="stSidebarContent"],
+[data-testid="stSidebar"] [data-testid="stSidebarHeader"] { position: relative !important; }
 [data-testid="stSidebar"] [data-testid="stSidebarCollapseButton"] {
     position: absolute !important; left: auto !important; right: 10px !important; top: 7px !important;
 }
