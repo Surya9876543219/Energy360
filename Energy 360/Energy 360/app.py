@@ -1622,10 +1622,33 @@ def _duplicate_bills_dialog(chosen, duplicates, catalog, prop_names):
         _run_bulk_save(chosen, catalog, frozenset())
 
 
+def _keep_dialogs_clear_of_sidebar():
+    """Popups centre over the page area only, so they never cover the left menu (which can be resized)."""
+    st.markdown('<style>div[data-testid="stDialog"]{padding-left:var(--e360-sidebar-width,0px)!important;box-sizing:border-box!important}</style>',
+                unsafe_allow_html=True)
+    st.components.v1.html("""<script>
+    (function(){
+      var doc = window.parent.document;
+      function update(){
+        var sb = doc.querySelector('[data-testid="stSidebar"]');
+        var w = 0;
+        if (sb && sb.getAttribute('aria-expanded') !== 'false') { w = sb.getBoundingClientRect().width; }
+        doc.documentElement.style.setProperty('--e360-sidebar-width', Math.round(w) + 'px');
+      }
+      update();
+      var sb = doc.querySelector('[data-testid="stSidebar"]');
+      if (sb && window.ResizeObserver) { new ResizeObserver(update).observe(sb); }
+      new MutationObserver(update).observe(doc.body, {attributes:true, childList:true, subtree:true, attributeFilter:['aria-expanded','style']});
+      window.parent.addEventListener('resize', update);
+    })();
+    </script>""", height=0)
+
+
 def _render_bill_import_page():
     root = (os.getenv("ENERGY360_BILLS_VOLUME_PATH") or "/Volumes/energy/energy/energy360data").rstrip("/")
     dir_key = "bill_import_folder"
     st.session_state.setdefault(dir_key, root)
+    _keep_dialogs_clear_of_sidebar()
 
     def _go(path):
         st.session_state[dir_key] = path
