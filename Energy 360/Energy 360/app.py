@@ -1262,7 +1262,7 @@ _BILL_TABLE_LABELS = {
     "property id": "property_id",
     "utility account": "account_number", "account number": "account_number", "account no": "account_number",
     "account id": "account_number", "account": "account_number",
-    "meter id": "meter_number", "meter number": "meter_number", "meter no": "meter_number", "meter": "meter_number",
+    "meter id": "meter_id_text", "meter number": "meter_number", "meter no": "meter_number", "meter": "meter_number",
     "usage quantity": "total_usage_quantity", "usage": "total_usage_quantity", "consumption": "total_usage_quantity",
     "unit": "usage_unit", "uom": "usage_unit", "commodity": "_commodity",
 }
@@ -1308,7 +1308,8 @@ def _bill_pdf_extract(pdf_bytes):
     table = _bill_table_values(text)
     out = {
         "account_number": table.get("account_number") or pick([rf"(?:utility\s+)?account\s*(?:number|no\.?|#|id)?\s*[:#-]?\s*{ident}"]),
-        "meter_number": table.get("meter_number") or pick([rf"meter\s*(?:number|no\.?|#|id)?\s*[:#-]?\s*{ident}"]),
+        "meter_id_text": table.get("meter_id_text", ""),
+        "meter_number": table.get("meter_number") or table.get("meter_id_text") or pick([rf"meter\s*(?:number|no\.?|#|id)?\s*[:#-]?\s*{ident}"]),
         "bill_number": table.get("bill_number") or pick([rf"(?:invoice|bill)\s*(?:number|no\.?|#|id)\s*[:#-]?\s*{ident}",
                                                         r"\b((?:INV|BILL)[-_/][A-Z0-9][A-Z0-9/_-]*)"]),
         "invoice_date": table.get("invoice_date") or pick([rf"(?:invoice|bill)\s*date\s*[:#-]?\s*{dt}"]),
@@ -1350,21 +1351,26 @@ def _match_bill_account_meter(property_id, fields):
     match = {"account_id":"","account_number":"","vendor_id":"","vendor_name":"",
              "commodity_id":"","meter_id":"","meter_number":""}
     account_no=(fields.get("account_number") or "").strip()
-    meter_no=(fields.get("meter_number") or "").strip()
+    meter_cands=[x for x in dict.fromkeys((str(fields.get("meter_number") or "").strip(),
+                                           str(fields.get("meter_id_text") or "").strip())) if x]
+    meter_no=meter_cands[0] if meter_cands else ""
     if account_no:
         df=client.query(f"""SELECT a.utility_account_id,a.account_number,a.utility_vendor_id,
             v.vendor_name,a.commodity_id FROM {q}.dim_utility_account a
             LEFT JOIN {q}.dim_vendor v ON a.utility_vendor_id=v.vendor_id
-            WHERE a.property_id={lit(property_id)} AND lower(a.account_number)=lower({lit(account_no)}) LIMIT 2""")
+            WHERE a.property_id={lit(property_id)}
+            AND (lower(a.account_number)=lower({lit(account_no)}) OR lower(a.utility_account_id)=lower({lit(account_no)})) LIMIT 2""")
         if len(df)==1:
             x=df.iloc[0]
             match.update({"account_id":str(x.utility_account_id),"account_number":str(x.account_number),
                 "vendor_id":str(x.utility_vendor_id),"vendor_name":str(x.vendor_name) if pd.notna(x.vendor_name) else "",
                 "commodity_id":str(x.commodity_id)})
-    if meter_no:
+    if meter_cands:
+        in_list=",".join(lit(x.lower()) for x in meter_cands)
         df=client.query(f"""SELECT meter_id,meter_number,utility_account_id,commodity_id
             FROM {q}.dim_meter WHERE property_id={lit(property_id)}
-            AND lower(meter_number)=lower({lit(meter_no)}) LIMIT 2""")
+            AND (lower(meter_number) IN ({in_list}) OR lower(meter_id) IN ({in_list}))
+            ORDER BY CASE WHEN lower(meter_id) IN ({in_list}) THEN 0 ELSE 1 END LIMIT 2""")
         if len(df)==1:
             x=df.iloc[0]
             match.update({"meter_id":str(x.meter_id),"meter_number":str(x.meter_number)})
