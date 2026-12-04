@@ -2028,9 +2028,9 @@ def _render_bill_pdf_manager(property_id):
             raw = stream.read() if hasattr(stream, "read") else bytes(stream)
             with st.container(border=True):
                 with st.container(key=f"e360sticky_folderpdf_{property_id}"):
-                    _t, _c = st.columns([5, 1.2])
+                    _t, _c = st.columns([9, 1])
                     _t.markdown(f'<div class="bill-panel-title">{html.escape(labels[active])}</div>', unsafe_allow_html=True)
-                    if _c.button("✕ Close", key=f"bill_pdf_close_{property_id}", use_container_width=True):
+                    if _c.button("✕ Close", key=f"bill_pdf_close_{property_id}"):
                         st.session_state.pop(f"bill_pdf_active_{property_id}", None)
                         st.rerun()
                 for page_number, page_png in enumerate(_bill_pdf_render_pages(raw), start=1):
@@ -2518,12 +2518,23 @@ def render_crud_entity(entity, title, property_id):
                     with _edit_box, st.form(f"crud_edit_{entity}_{property_id}_{record_id}_inline"):
                         # Title, Save and Close stay pinned at the top while the form scrolls.
                         with st.container(key=f"e360sticky_edit_{entity}_{record_id}"):
-                            _t, _s, _c = st.columns([4, 1.5, 1.2])
+                            _t, _s, _c = st.columns([8, 1, 1])
                             _t.markdown(f'<div class="bill-panel-title">Edit {html.escape(noun)} — {html.escape(record_label)}</div>', unsafe_allow_html=True)
-                            submitted = _s.form_submit_button("Save Changes", type="primary", use_container_width=True)
-                            cancel = _c.form_submit_button("✕ Close", use_container_width=True)
+                            submitted = _s.form_submit_button("Save", type="primary")
+                            cancel = _c.form_submit_button("✕ Close")
                         values = {}
-                        for col in editable:
+
+                        def _edit_text(col):
+                            """What the field currently shows, used to decide whether it needs a full row."""
+                            raw_value = bill_row.get(col["name"])
+                            text = "" if raw_value is None or (not isinstance(raw_value, str) and pd.isna(raw_value)) else str(raw_value)
+                            if col["name"] in rels and text:
+                                for option_id, option_label in get_crud_choices(entity, col["name"], property_id):
+                                    if option_id == text:
+                                        return str(option_label)
+                            return text
+
+                        def _render_edit_field(col):
                             name, dtype = col["name"], col["type"]
                             label = name.replace("_", " ").title()
                             current_value = bill_row.get(name)
@@ -2542,6 +2553,33 @@ def render_crud_entity(entity, title, property_id):
                             else:
                                 default = "" if pd.isna(current_value) else str(current_value)
                                 values[name] = st.text_input(label, value=default, key=f"crud_edit_{entity}_{name}_{record_id}_inline")
+
+                        # Short fields sit side by side (three to a row); a long value gets a row of its own.
+                        def _is_long_field(col):
+                            return (len(_edit_text(col)) > 32
+                                    or any(w in col["name"] for w in ("description", "notes", "comment", "remark", "address")))
+
+                        _groups, _row = [], []
+                        for col in editable:
+                            if _is_long_field(col):
+                                if _row:
+                                    _groups.append(_row)
+                                    _row = []
+                                _groups.append([col])
+                            else:
+                                _row.append(col)
+                                if len(_row) == 3:
+                                    _groups.append(_row)
+                                    _row = []
+                        if _row:
+                            _groups.append(_row)
+                        for _group in _groups:
+                            if len(_group) == 1 and _is_long_field(_group[0]):
+                                _render_edit_field(_group[0])
+                            else:
+                                for _slot, _col in zip(st.columns(3), _group):
+                                    with _slot:
+                                        _render_edit_field(_col)
                         if submitted:
                             try:
                                 save_crud_record(entity, values, record_id)
@@ -2580,9 +2618,9 @@ def render_crud_entity(entity, title, property_id):
                     and (active_pdf_rec is None or str(active_pdf_rec) == record_id)):
                 with st.container(border=True):
                     with st.container(key=f"e360sticky_pdf_{entity}_{record_id}"):
-                        _t, _c = st.columns([5, 1.2])
+                        _t, _c = st.columns([9, 1])
                         _t.markdown(f'<div class="bill-panel-title">Original Bill PDF — {html.escape(record_label)}</div>', unsafe_allow_html=True)
-                        if _c.button("✕ Close", key=f"crud_close_bill_pdf_{property_id}_{record_id}", use_container_width=True):
+                        if _c.button("✕ Close", key=f"crud_close_bill_pdf_{property_id}_{record_id}"):
                             st.session_state.pop(f"crud_active_bill_pdf_{property_id}", None)
                             st.session_state.pop(f"crud_active_bill_pdf_rec_{property_id}", None)
                             st.rerun(scope="fragment")
@@ -2854,6 +2892,13 @@ div:has(> [class*="st-key-e360sticky"]) {
     border-bottom: 1px solid #D5DEE8; padding: 0.35rem 0 0.3rem; margin-bottom: 0.4rem;
 }
 [class*="st-key-e360sticky"] [data-testid="stHorizontalBlock"] { align-items: center; }
+/* Compact Save / Close buttons, pushed to the right of the pinned bar. */
+[class*="st-key-e360sticky"] [data-testid="stHorizontalBlock"] { gap: 0.4rem !important; flex-wrap: nowrap !important; }
+[class*="st-key-e360sticky"] .bill-panel-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+[class*="st-key-e360sticky"] [data-testid="stColumn"]:first-child { flex: 1 1 auto !important; min-width: 0 !important; }
+[class*="st-key-e360sticky"] [data-testid="stColumn"]:not(:first-child) { flex: 0 0 auto !important; width: auto !important; min-width: 0 !important; }
+[class*="st-key-e360sticky"] button { min-height: 1.9rem !important; height: 1.9rem !important; padding: 0 0.8rem !important; font-size: 12.5px !important; width: auto !important; }
+[class*="st-key-e360sticky"] button p { font-size: 12.5px !important; margin: 0 !important; }
 /* Inside a wide table the panel scrolls within the table box, so pin to the top of that box. */
 [class*="st-key-bill_table_"][class*="_wide"] div:has(> [class*="st-key-e360sticky"]) { top: 0; }
 /* Refresh button: readable on the dark sidebar. */
