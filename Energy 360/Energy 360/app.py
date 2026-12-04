@@ -1521,16 +1521,7 @@ def _bulk_save_bills(items, catalog, overwrite_ids=frozenset()):
                         "total_amount": values["total_amount"], "description": f"Imported from {item['name']}"}
                 line = {k: v for k, v in line.items() if k in line_columns}
                 if "energy_bill_id" in line and "meter_id" in line:
-                    line_id = None
-                    if existing:
-                        line_table, line_key = data_client().crud_table("bill_lines")
-                        old_line = data_client().query(
-                            f"SELECT {line_key} AS k FROM {data_client().qschema}.{line_table} "
-                            f"WHERE energy_bill_id='{str(bill_id).replace(chr(39), chr(39)*2)}' "
-                            f"AND meter_id='{sel['meter_id'].replace(chr(39), chr(39)*2)}' LIMIT 1")
-                        if not old_line.empty:
-                            line_id = str(old_line.iloc[0]["k"])
-                    save_crud_record("bill_lines", line, record_id=line_id) if line_id else save_crud_record("bill_lines", line)
+                    _save_bill_line(bill_id, line, sel["meter_id"], bool(existing))
             results.append({"id": item["id"], "File": label, "Result": "Overwritten" if existing else "Saved", "Detail": ""})
         except _DuplicateSkipped as exc:
             results.append({"id": item["id"], "File": label, "Result": "Skipped", "Detail": str(exc)})
@@ -1777,7 +1768,97 @@ def _render_bill_import_page():
             st.rerun()
 
 
+def _save_bill_line(bill_id, line, meter_id, replace_existing):
+    """Add the meter line for a bill, or update the one already on that bill and meter."""
+    line_id = None
+    if replace_existing:
+        line_table, line_key = data_client().crud_table("bill_lines")
+        q = lambda v: "'" + str(v).replace("'", "''") + "'"
+        found = data_client().query(f"SELECT {line_key} AS k FROM {data_client().qschema}.{line_table} "
+                                    f"WHERE energy_bill_id={q(bill_id)} AND meter_id={q(meter_id)} LIMIT 1")
+        if not found.empty:
+            line_id = str(found.iloc[0]["k"])
+    if line_id:
+        save_crud_record("bill_lines", line, record_id=line_id)
+    else:
+        save_crud_record("bill_lines", line)
+
+
+def _save_single_bill(overwrite_id, payload):
+    """Load (or overwrite) one reviewed bill from the Bills tab and show the outcome."""
+    values = dict(payload["bill_values"])
+    if overwrite_id:
+        bill_id = overwrite_id
+        save_crud_record("bills", values, record_id=bill_id)
+    else:
+        bill_id = save_crud_record("bills", values)
+    if payload["meter_id"] and payload["usage"]:
+        line_columns = {x["name"] for x in get_crud_columns("bill_lines")}
+        line = {"energy_bill_id": bill_id, "property_id": payload["property_id"], "meter_id": payload["meter_id"],
+                "commodity_id": payload["commodity_id"] or None, "usage_quantity": payload["usage"],
+                "usage_unit": payload["unit"] or None, "line_amount": payload["total"] or None,
+                "total_amount": payload["total"] or None, "description": f"Imported from {os.path.basename(payload['path'])}"}
+        line = {k: v for k, v in line.items() if k in line_columns}
+        if "energy_bill_id" in line and "meter_id" in line:
+            _save_bill_line(bill_id, line, payload["meter_id"], bool(overwrite_id))
+    st.session_state.get(payload["pending_key"], {}).pop(payload["path"], None)
+    clear_property_crud_cache()
+    get_property_bills.clear()
+    st.session_state["bill_save_notice"] = ("Bill overwritten with the new PDF and values." if overwrite_id
+                                            else "Bill, vendor, utility account and meter details loaded successfully.")
+
+
+@st.dialog("Bill already exists", width="large")
+def _overwrite_bill_dialog(existing, payload):
+    detail = " · ".join(x for x in (f"invoice {existing['bill_number']}",
+                                    f"dated {existing['invoice_date']}" if existing["invoice_date"] else "",
+                                    f"amount {existing['total_amount']}" if existing["total_amount"] else "") if x)
+    st.write(f"A bill with this invoice number already exists for this utility account ({detail}). "
+             "Overwrite it with the new PDF and values?")
+    c1, c2 = st.columns(2)
+    if c1.button("Overwrite existing bill", type="primary", key="single_dup_overwrite", use_container_width=True):
+        try:
+            _save_single_bill(existing["id"], payload)
+        except Exception as exc:
+            st.session_state["bill_save_notice"] = f"Bill was not saved: {exc}"
+        st.rerun()
+    if c2.button("Cancel", key="single_dup_cancel", use_container_width=True):
+        st.rerun()
+
+
+@st.dialog("Bills already exist", width="large")
+def _upload_duplicates_dialog(property_id, dups, pending_key):
+    st.write(f"{len(dups)} uploaded bill(s) already exist for the same utility account and invoice number. "
+             "Choose which ones to overwrite with the new PDF.")
+    picks = {}
+    for i, d in enumerate(dups):
+        e = d["existing"]
+        picks[i] = st.checkbox(f"Overwrite {d['name']}", value=False, key=f"single_up_dup_{i}")
+        st.caption(f"Invoice {e['bill_number']}" + (f" · dated {e['invoice_date']}" if e["invoice_date"] else "")
+                   + (f" · amount {e['total_amount']}" if e["total_amount"] else ""))
+    def _apply(indexes):
+        client = _bill_volume_client()
+        folder = _bill_volume_folder(property_id)
+        client.files.create_directory(directory_path=folder)
+        pending = st.session_state.setdefault(pending_key, {})
+        for i in indexes:
+            d = dups[i]
+            target = f"{folder}/{d['hash'][:10]}_{d['safe_name']}"
+            client.files.upload(file_path=target, contents=io.BytesIO(d["raw"]), overwrite=True, use_parallel=False)
+            matches = dict(d["matches"], overwrite_bill_id=d["existing"]["id"])
+            pending[target] = {"name": os.path.basename(target), "fields": d["fields"], "matches": matches}
+        st.rerun()
+    c1, c2, c3 = st.columns(3)
+    if c1.button("Overwrite all", type="primary", key="single_up_all", use_container_width=True):
+        _apply(range(len(dups)))
+    if c2.button("Overwrite selected only", key="single_up_sel", use_container_width=True):
+        _apply([i for i, v in picks.items() if v])
+    if c3.button("Skip all", key="single_up_skip", use_container_width=True):
+        st.rerun()
+
+
 def _render_bill_pdf_manager(property_id):
+    _keep_dialogs_clear_of_sidebar()
     st.markdown("#### Bill PDF Documents")
     st.caption("Upload PDFs, automatically match utility accounts, vendors and meters, review extracted values, and load confirmed bills.")
     with st.expander("＋ Upload bill PDFs", expanded=True):
@@ -1789,6 +1870,7 @@ def _render_bill_pdf_manager(property_id):
             client = _bill_volume_client()
             folder = _bill_volume_folder(property_id)
             client.files.create_directory(directory_path=folder)
+            duplicate_uploads = []
             for upload in uploads:
                 try:
                     raw = upload.getvalue()
@@ -1801,7 +1883,15 @@ def _render_bill_pdf_manager(property_id):
                         property_id, fields=fields, matches=matches, pending=pending
                     )
                     if duplicate_message:
-                        st.error(f"{upload.name}: {duplicate_message}")
+                        existing = None
+                        if matches.get("account_id") and fields.get("bill_number"):
+                            existing = _find_existing_bill(property_id, matches["account_id"], fields["bill_number"])
+                        if existing:
+                            duplicate_uploads.append({"name": upload.name, "raw": raw, "safe_name": safe_name,
+                                                      "hash": hashlib.sha256(raw).hexdigest(), "fields": fields,
+                                                      "matches": matches, "existing": existing})
+                        else:
+                            st.error(f"{upload.name}: {duplicate_message}")
                         continue
                     # If the same PDF remains in the Volume but its bill record was deleted,
                     # reuse the existing path instead of treating it as a duplicate upload.
@@ -1816,6 +1906,12 @@ def _render_bill_pdf_manager(property_id):
                 except Exception as exc:
                     st.error(f"{upload.name}: {exc}")
             st.session_state[pending_key] = pending
+            if duplicate_uploads:
+                _upload_duplicates_dialog(property_id, duplicate_uploads, pending_key)
+
+    notice = st.session_state.pop("bill_save_notice", None)
+    if notice:
+        (st.error if notice.startswith("Bill was not saved") else st.success)(notice)
 
     pending_key = f"bill_pdf_pending_{property_id}"
     for path, doc in list(st.session_state.get(pending_key, {}).items()):
@@ -1878,63 +1974,40 @@ def _render_bill_pdf_manager(property_id):
                 confirmed = st.form_submit_button("Confirm and Load Bill", type="primary")
 
             if confirmed:
-                duplicate_fields = dict(f)
-                duplicate_fields["bill_number"] = bill_no.strip()
-                duplicate_matches = dict(matches)
-                duplicate_matches["account_id"] = account[0]
-                try:
-                    duplicate_message = _bill_duplicate_reason(
-                        property_id, fields=duplicate_fields, matches=duplicate_matches,
-                        exclude_path=path, pending={}
-                    )
-                except Exception as duplicate_check_error:
-                    st.error(f"Could not verify duplicate status. Bill was not saved: {duplicate_check_error}")
-                    continue
-                if duplicate_message:
-                    st.error(duplicate_message)
-                    continue
                 if not bill_no.strip() or not account[0] or not selected_vendor_id:
                     st.error("Bill number, utility account and its linked vendor are required.")
-                else:
-                    try:
-                        bill_values = {
-                            "property_id": property_id, "bill_number": bill_no.strip(),
-                            "utility_account_id": account[0], "vendor_id": selected_vendor_id,
-                            "invoice_date": invoice_date.strip() or None, "due_date": due_date.strip() or None,
-                            "bill_period_start": period_start.strip() or None, "bill_period_end": period_end.strip() or None,
-                            "total_usage_quantity": usage.replace(",", "").strip() or None,
-                            "usage_unit": unit.strip() or None, "subtotal_amount": subtotal.replace(",", "").strip() or None,
-                            "tax_amount": tax.replace(",", "").strip() or None, "total_amount": total.replace(",", "").strip() or None,
-                            "currency_code": currency.strip() or "USD", "bill_status": "Received",
-                            "payment_status": "Unpaid",
-                        }
-                        # Store the PDF path in the actual source-document column defined by this workspace's table.
-                        bill_schema_names = {col["name"] for col in get_crud_columns("bills")}
-                        source_column = next((name for name in ("source_document_uri", "source_file_path", "source_document_path", "source_document", "document_path", "pdf_file_path") if name in bill_schema_names), None)
-                        if source_column:
-                            bill_values[source_column] = path
-                        bill_id = save_crud_record("bills", bill_values)
-                        # Create a bill line to associate the extracted consumption with its matched meter.
-                        if meter[0] and usage.strip():
-                            line_columns = {x["name"] for x in get_crud_columns("bill_lines")}
-                            line_values = {
-                                "energy_bill_id": bill_id, "property_id": property_id,
-                                "meter_id": meter[0], "commodity_id": matches.get("commodity_id") or None,
-                                "usage_quantity": usage.replace(",", "").strip(),
-                                "usage_unit": unit.strip() or None,
-                                "line_amount": total.replace(",", "").strip() or None,
-                                "total_amount": total.replace(",", "").strip() or None,
-                                "description": f"Imported from {os.path.basename(path)}",
-                            }
-                            line_values = {k:v for k,v in line_values.items() if k in line_columns}
-                            if "energy_bill_id" in line_values and "meter_id" in line_values:
-                                save_crud_record("bill_lines", line_values)
-                        st.session_state[pending_key].pop(path, None)
-                        clear_property_crud_cache()
-                        st.success("Bill, vendor, utility account and meter details loaded successfully.")
+                    continue
+                try:
+                    bill_values = {
+                        "property_id": property_id, "bill_number": bill_no.strip(),
+                        "utility_account_id": account[0], "vendor_id": selected_vendor_id,
+                        "invoice_date": invoice_date.strip() or None, "due_date": due_date.strip() or None,
+                        "bill_period_start": period_start.strip() or None, "bill_period_end": period_end.strip() or None,
+                        "total_usage_quantity": usage.replace(",", "").strip() or None,
+                        "usage_unit": unit.strip() or None, "subtotal_amount": subtotal.replace(",", "").strip() or None,
+                        "tax_amount": tax.replace(",", "").strip() or None, "total_amount": total.replace(",", "").strip() or None,
+                        "currency_code": currency.strip() or "USD", "bill_status": "Received",
+                        "payment_status": "Unpaid",
+                    }
+                    # Store the PDF path in the actual source-document column defined by this workspace's table.
+                    bill_schema_names = {col["name"] for col in get_crud_columns("bills")}
+                    source_column = next((name for name in ("source_document_uri", "source_file_path", "source_document_path", "source_document", "document_path", "pdf_file_path") if name in bill_schema_names), None)
+                    if source_column:
+                        bill_values[source_column] = path
+                    payload = {"property_id": property_id, "path": path, "pending_key": pending_key,
+                               "bill_values": bill_values, "meter_id": meter[0],
+                               "usage": usage.replace(",", "").strip(), "unit": unit.strip(),
+                               "total": total.replace(",", "").strip(),
+                               "commodity_id": matches.get("commodity_id") or ""}
+                    overwrite_id = matches.get("overwrite_bill_id")
+                    existing = None if overwrite_id else _find_existing_bill(property_id, account[0], bill_no.strip())
+                    if existing:
+                        _overwrite_bill_dialog(existing, payload)
+                    else:
+                        _save_single_bill(overwrite_id, payload)
                         st.rerun()
-                    except Exception as exc:
-                        st.error(f"Bill was not saved: {exc}")
+                except Exception as exc:
+                    st.error(f"Bill was not saved: {exc}")
 
     st.markdown("**PDF files in this property's folder**")
     try:
@@ -1953,11 +2026,8 @@ def _render_bill_pdf_manager(property_id):
             response = _bill_volume_client().files.download(file_path=active)
             stream = response.contents
             raw = stream.read() if hasattr(stream, "read") else bytes(stream)
-            encoded = base64.b64encode(raw).decode("ascii")
-            st.components.v1.html(
-                f'<iframe src="data:application/pdf;base64,{encoded}" width="100%" height="720" '
-                'style="border:1px solid #D5DEE8;border-radius:8px;" type="application/pdf"></iframe>',
-                height=740, scrolling=True)
+            for page_number, page_png in enumerate(_bill_pdf_render_pages(raw), start=1):
+                st.image(page_png, caption=f"Bill page {page_number}", use_container_width=True)
             st.download_button("Download PDF", raw, file_name=labels[active], mime="application/pdf",
                                key=f"bill_pdf_download_{property_id}")
     except Exception as exc:
@@ -2751,6 +2821,26 @@ button[data-testid="stExpandSidebarButton"]:hover,
 [data-testid="stSidebar"] [data-testid="stSidebarCollapseButton"] {
     position: absolute !important; left: auto !important; right: 10px !important; top: 7px !important;
 }
+/* One look everywhere: Inter font and the teal action buttons, also inside popups and on new pages. */
+.stApp :is(button, input, textarea, select, label, h1, h2, h3, h4, p),
+[data-testid="stDialog"] :is(button, input, textarea, select, label, h1, h2, h3, h4, p) {
+    font-family: Inter, "Segoe UI", Arial, sans-serif !important;
+}
+.stApp [data-testid="stMain"] button[kind="primary"],
+.stApp [data-testid="stMain"] [data-testid="stBaseButton-primary"],
+[data-testid="stDialog"] button[kind="primary"],
+[data-testid="stDialog"] [data-testid="stBaseButton-primary"] {
+    background: linear-gradient(90deg,#0AA6BD,#0794B5) !important; border: 1px solid #27C3D4 !important;
+    color: #FFFFFF !important; font-weight: 600 !important; border-radius: 8px !important; box-shadow: none !important;
+}
+.stApp [data-testid="stMain"] button[kind="primary"]:hover,
+[data-testid="stDialog"] button[kind="primary"]:hover { filter: brightness(1.08); border-color: #7BE0EC !important; }
+.stApp [data-testid="stMain"] button[kind="primary"] p, [data-testid="stDialog"] button[kind="primary"] p { color: #FFFFFF !important; }
+.stApp [data-testid="stMain"] button[kind="secondary"], [data-testid="stDialog"] button[kind="secondary"] {
+    border-radius: 8px !important; border-color: #C9D6E3 !important; color: #0A3560 !important; font-weight: 600 !important;
+}
+[data-testid="stDialog"] [role="dialog"] { border-radius: 14px !important; }
+[data-testid="stDialog"] [role="dialog"] h2 { color: #0A3560 !important; font-weight: 800 !important; }
 /* Refresh button: readable on the dark sidebar. */
 .st-key-refresh_all_data button {
     background: rgba(255,255,255,.10) !important; color: #F4F8FC !important;
