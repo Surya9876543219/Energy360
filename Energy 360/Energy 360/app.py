@@ -1926,8 +1926,8 @@ def _save_single_bill(overwrite_id, payload):
         if gaps:
             st.session_state["bill_gap_info"] = {"bill_number": values.get("bill_number"), "gaps": gaps,
                                                  "start": values.get("bill_period_start"), "end": values.get("bill_period_end")}
-    except Exception:
-        pass  # the gap check is only a heads-up; never block a saved bill
+    except Exception as exc:  # the gap check is only a heads-up; never block a saved bill
+        st.session_state["bill_gap_error"] = f"The bill was saved, but the missing-bill check could not run: {exc}"
     st.session_state["bill_save_notice"] = ("Bill overwritten with the new PDF and values." if overwrite_id
                                             else "Bill, vendor, utility account and meter details loaded successfully.")
 
@@ -2036,8 +2036,13 @@ def _render_bill_pdf_manager(property_id):
     notice = st.session_state.pop("bill_save_notice", None)
     if notice:
         (st.error if notice.startswith("Bill was not saved") else st.success)(notice)
+    gap_error = st.session_state.pop("bill_gap_error", None)
+    if gap_error:
+        st.warning(gap_error)
     gap_info = st.session_state.pop("bill_gap_info", None)
     if gap_info:
+        for g in gap_info["gaps"]:
+            st.warning(f"Missing bill: no bill covers {g['from']} to {g['to']} on this utility account.")
         _missing_bill_dialog(gap_info)
 
     pending_key = f"bill_pdf_pending_{property_id}"
