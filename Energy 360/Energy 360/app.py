@@ -1544,8 +1544,9 @@ def _volume_entries(path):
     folders, pdfs = [], []
     for entry in _bill_volume_client().files.list_directory_contents(directory_path=path):
         name = str(getattr(entry, "name", "") or os.path.basename(str(entry.path)))
-        if getattr(entry, "is_directory", False):
-            folders.append((name, str(entry.path)))
+        is_dir = getattr(entry, "is_directory", None)
+        if is_dir or (is_dir is None and "." not in name):
+            folders.append((name.rstrip("/"), str(entry.path).rstrip("/")))
         elif name.lower().endswith(".pdf"):
             pdfs.append((name, str(entry.path)))
     return sorted(folders), sorted(pdfs)
@@ -1659,15 +1660,15 @@ def _render_bill_import_page():
             folders, here = _volume_entries(current)
         except Exception as exc:
             st.error(f"Cannot open this folder: {exc}. The app needs permission to read this Volume.")
-        nav = st.columns([2.4, 0.8, 0.8, 1.2])
-        pick = nav[0].selectbox("Subfolders", [""] + [p for _, p in folders], key=f"bill_import_sub_{current}",
-                                format_func=lambda x: os.path.basename(x) if x else "Open a subfolder…",
-                                label_visibility="collapsed")
-        nav[1].button("Open", key="bill_import_open", disabled=not pick, on_click=_go, args=(pick,), use_container_width=True)
         parent = current.rsplit("/", 1)[0] if current.count("/") > 4 else current
-        nav[2].button("Up", key="bill_import_up", disabled=parent == current, on_click=_go, args=(parent,), use_container_width=True)
-        recursive = nav[3].checkbox("Include subfolders", value=True, key="bill_import_recursive")
-        st.caption(f"{len(here)} PDF file(s) directly in this folder.")
+        top = st.columns([1, 1, 4])
+        top[0].button("⬆ Up", key="bill_import_up", disabled=parent == current, on_click=_go, args=(parent,), use_container_width=True)
+        recursive = top[1].checkbox("Include subfolders", value=True, key="bill_import_recursive")
+        st.caption(f"{len(folders)} subfolder(s) and {len(here)} PDF file(s) in this folder.")
+        if folders:
+            for chunk_start in range(0, min(len(folders), 48), 6):
+                for slot, (fname, fpath) in zip(st.columns(6), folders[chunk_start:chunk_start + 6]):
+                    slot.button(f"📁 {fname}", key=f"bill_import_open_{fpath}", on_click=_go, args=(fpath,), use_container_width=True)
         if st.button("Scan Folder and Match Bills", type="primary", key="bill_import_scan"):
             try:
                 files = _volume_pdfs(current, recursive)

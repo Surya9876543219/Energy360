@@ -484,7 +484,7 @@ class EnergyData:
         return self.query(f"""
             SELECT a.property_id,p.property_name,p.property_code,p.address_line_1,
                    a.utility_account_id,a.account_number,a.utility_vendor_id AS vendor_id,v.vendor_name,
-                   a.commodity_id,c.commodity_name,m.meter_id,m.meter_number
+                   a.commodity_id,c.commodity_name,m.meter_id,m.meter_number,m.meter_name
             FROM {q}.dim_utility_account a
             JOIN {q}.dim_property p ON a.property_id=p.property_id
             LEFT JOIN {q}.dim_vendor v ON a.utility_vendor_id=v.vendor_id
@@ -493,7 +493,7 @@ class EnergyData:
             UNION ALL
             SELECT m.property_id,p.property_name,p.property_code,p.address_line_1,
                    CAST(NULL AS STRING),CAST(NULL AS STRING),CAST(NULL AS STRING),CAST(NULL AS STRING),
-                   m.commodity_id,c.commodity_name,m.meter_id,m.meter_number
+                   m.commodity_id,c.commodity_name,m.meter_id,m.meter_number,m.meter_name
             FROM {q}.dim_meter m
             JOIN {q}.dim_property p ON m.property_id=p.property_id
             LEFT JOIN {q}.dim_commodity c ON m.commodity_id=c.commodity_id

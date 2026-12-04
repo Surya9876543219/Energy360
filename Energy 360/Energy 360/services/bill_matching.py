@@ -164,13 +164,27 @@ def match_bill(filename, pdf_text, fields, catalog, properties):
         mh = same_acct if len(same_acct) else mh
     if len(mh):
         meter = mh.iloc[0]
+        how.append(f"meter {_text(meter['meter_number'])} found in the PDF")
     elif account is not None:
         on_account = p_meters[p_meters["utility_account_id"] == account["utility_account_id"]]
         if len(on_account) == 1:
             meter = on_account.iloc[0]
             how.append("only meter on this account")
         elif len(on_account) > 1:
-            issues.append("This account has several meters, choose the meter")
+            # The bill may print the meter number a little differently, or only the meter's name.
+            extracted = _norm(fields.get("meter_number"))
+            partial = on_account[[
+                bool(extracted) and len(extracted) >= 5 and (_norm(n).endswith(extracted) or extracted.endswith(_norm(n)) or extracted in _norm(n))
+                for n in on_account["meter_number"]]]
+            names = on_account["meter_name"] if "meter_name" in on_account else pd.Series([""] * len(on_account), index=on_account.index)
+            named = on_account[[len(_norm(n)) >= 8 and _norm(n) in squashed for n in names]]
+            for found, why in ((partial, "meter number on the bill"), (named, "meter name found in the PDF")):
+                if len(found) == 1:
+                    meter = found.iloc[0]
+                    how.append(why)
+                    break
+            if meter is None:
+                how.append(f"the account has {len(on_account)} meters and the bill does not say which, so it is filed on the account")
     if meter is not None:
         result["meter_id"] = str(meter["meter_id"])
         if not result["commodity_id"]:
