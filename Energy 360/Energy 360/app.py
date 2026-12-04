@@ -2026,8 +2026,15 @@ def _render_bill_pdf_manager(property_id):
             response = _bill_volume_client().files.download(file_path=active)
             stream = response.contents
             raw = stream.read() if hasattr(stream, "read") else bytes(stream)
-            for page_number, page_png in enumerate(_bill_pdf_render_pages(raw), start=1):
-                st.image(page_png, caption=f"Bill page {page_number}", use_container_width=True)
+            with st.container(border=True):
+                with st.container(key=f"e360sticky_folderpdf_{property_id}"):
+                    _t, _c = st.columns([5, 1.2])
+                    _t.markdown(f'<div class="bill-panel-title">{html.escape(labels[active])}</div>', unsafe_allow_html=True)
+                    if _c.button("✕ Close", key=f"bill_pdf_close_{property_id}", use_container_width=True):
+                        st.session_state.pop(f"bill_pdf_active_{property_id}", None)
+                        st.rerun()
+                for page_number, page_png in enumerate(_bill_pdf_render_pages(raw), start=1):
+                    st.image(page_png, caption=f"Bill page {page_number}", use_container_width=True)
             st.download_button("Download PDF", raw, file_name=labels[active], mime="application/pdf",
                                key=f"bill_pdf_download_{property_id}")
     except Exception as exc:
@@ -2507,13 +2514,14 @@ def render_crud_entity(entity, title, property_id):
             # Render the selected action panel directly beneath this row.
             if str(st.session_state.get(active_edit_key, "")) == record_id:
                 with st.container(border=True):
-                    _t, _c = st.columns([6, 1])
-                    _t.markdown(f'<div class="bill-panel-title">Edit {html.escape(noun)} — {html.escape(record_label)}</div>', unsafe_allow_html=True)
-                    if _c.button("✕ Close", key=f"crud_close_edit_{entity}_{property_id}_{record_id}", use_container_width=True):
-                        st.session_state.pop(active_edit_key, None)
-                        st.rerun(scope="fragment")
                     _edit_box = st.expander("Minimize / expand edit form", expanded=True)
                     with _edit_box, st.form(f"crud_edit_{entity}_{property_id}_{record_id}_inline"):
+                        # Title, Save and Close stay pinned at the top while the form scrolls.
+                        with st.container(key=f"e360sticky_edit_{entity}_{record_id}"):
+                            _t, _s, _c = st.columns([4, 1.5, 1.2])
+                            _t.markdown(f'<div class="bill-panel-title">Edit {html.escape(noun)} — {html.escape(record_label)}</div>', unsafe_allow_html=True)
+                            submitted = _s.form_submit_button("Save Changes", type="primary", use_container_width=True)
+                            cancel = _c.form_submit_button("✕ Close", use_container_width=True)
                         values = {}
                         for col in editable:
                             name, dtype = col["name"], col["type"]
@@ -2534,11 +2542,6 @@ def render_crud_entity(entity, title, property_id):
                             else:
                                 default = "" if pd.isna(current_value) else str(current_value)
                                 values[name] = st.text_input(label, value=default, key=f"crud_edit_{entity}_{name}_{record_id}_inline")
-                        save_col, cancel_col = st.columns(2)
-                        with save_col:
-                            submitted = st.form_submit_button("Save Changes", type="primary", use_container_width=True)
-                        with cancel_col:
-                            cancel = st.form_submit_button("Cancel", use_container_width=True)
                         if submitted:
                             try:
                                 save_crud_record(entity, values, record_id)
@@ -2576,12 +2579,13 @@ def render_crud_entity(entity, title, property_id):
             if (has_pdf_action and active_pdf_path and linked_pdf and active_pdf_path == linked_pdf
                     and (active_pdf_rec is None or str(active_pdf_rec) == record_id)):
                 with st.container(border=True):
-                    _t, _c = st.columns([6, 1])
-                    _t.markdown(f'<div class="bill-panel-title">Original Bill PDF — {html.escape(record_label)}</div>', unsafe_allow_html=True)
-                    if _c.button("✕ Close", key=f"crud_close_bill_pdf_{property_id}_{record_id}", use_container_width=True):
-                        st.session_state.pop(f"crud_active_bill_pdf_{property_id}", None)
-                        st.session_state.pop(f"crud_active_bill_pdf_rec_{property_id}", None)
-                        st.rerun(scope="fragment")
+                    with st.container(key=f"e360sticky_pdf_{entity}_{record_id}"):
+                        _t, _c = st.columns([5, 1.2])
+                        _t.markdown(f'<div class="bill-panel-title">Original Bill PDF — {html.escape(record_label)}</div>', unsafe_allow_html=True)
+                        if _c.button("✕ Close", key=f"crud_close_bill_pdf_{property_id}_{record_id}", use_container_width=True):
+                            st.session_state.pop(f"crud_active_bill_pdf_{property_id}", None)
+                            st.session_state.pop(f"crud_active_bill_pdf_rec_{property_id}", None)
+                            st.rerun(scope="fragment")
                     with st.expander("Minimize / expand bill PDF", expanded=True):
                         try:
                             pdf_response = _bill_volume_client().files.download(file_path=active_pdf_path)
@@ -2841,6 +2845,14 @@ button[data-testid="stExpandSidebarButton"]:hover,
 }
 [data-testid="stDialog"] [role="dialog"] { border-radius: 14px !important; }
 [data-testid="stDialog"] [role="dialog"] h2 { color: #0A3560 !important; font-weight: 800 !important; }
+/* Panel title, Save and Close stay pinned below the top bar while a long edit form or a bill PDF scrolls. */
+div:has(> [class*="st-key-e360sticky"]) {
+    position: sticky !important; top: 3.5rem; z-index: 40; background: #FFFFFF;
+    border-bottom: 1px solid #D5DEE8; padding: 0.35rem 0 0.3rem; margin-bottom: 0.4rem;
+}
+[class*="st-key-e360sticky"] [data-testid="stHorizontalBlock"] { align-items: center; }
+/* Inside a wide table the panel scrolls within the table box, so pin to the top of that box. */
+[class*="st-key-bill_table_"][class*="_wide"] div:has(> [class*="st-key-e360sticky"]) { top: 0; }
 /* Refresh button: readable on the dark sidebar. */
 .st-key-refresh_all_data button {
     background: rgba(255,255,255,.10) !important; color: #F4F8FC !important;
