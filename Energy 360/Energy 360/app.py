@@ -4181,18 +4181,33 @@ POWERBI_REPORT_URL = os.getenv("ENERGY360_POWERBI_URL") or (
 POWERBI_EMBED_URL = (os.getenv("ENERGY360_POWERBI_EMBED_URL") or "").strip()
 
 
+def _powerbi_embed_url(text):
+    """Accept an embed link or the whole <iframe ...> snippet that Power BI gives out; return a safe https URL or ''."""
+    text = (text or "").strip()
+    m = re.search(r'src="([^"]+)"', text)
+    url = html.unescape(m.group(1) if m else text).strip()
+    return url if re.match(r"^https://[A-Za-z0-9.-]*\.powerbi\.com/", url) else ""
+
+
 def render_powerbi_report():
     page_heading("Power BI Report", "Interactive Power BI report for Energy 360.")
-    if POWERBI_EMBED_URL:
-        st.link_button("Open report in Power BI", POWERBI_REPORT_URL)
-        st.components.v1.iframe(POWERBI_EMBED_URL, height=820, scrolling=True)
+    pasted = _powerbi_embed_url(st.session_state.get("powerbi_embed_input", ""))
+    embed = POWERBI_EMBED_URL or pasted
+    if embed:
+        st.components.v1.iframe(embed, height=820, scrolling=True)
+        with st.expander("Report not showing?"):
+            st.write("Power BI shows a blocked or blank frame when the link is not an embed link. "
+                     "Use File, Embed report, Website or portal in Power BI and paste that link here.")
+            st.text_input("Power BI embed link", key="powerbi_embed_input")
+            st.link_button("Open report in Power BI", POWERBI_REPORT_URL)
         return
-    # A Power BI share link cannot be displayed inside another page (Power BI refuses the connection),
-    # so show a clear way in instead of a blank frame until an embed link is configured.
+    # A share link cannot be displayed inside another page, so the report needs Power BI's embed link.
     with st.container(border=True):
-        st.markdown("### Energy 360 Power BI Report")
-        st.write("Open the report in Power BI. You sign in with your normal Power BI account.")
-        st.link_button("Open report in Power BI", POWERBI_REPORT_URL, type="primary")
+        st.markdown("### Show the report here")
+        st.write("In Power BI open the report, then File, Embed report, Website or portal. "
+                 "Paste the link it gives you (or the whole iframe code) below.")
+        st.text_input("Power BI embed link", key="powerbi_embed_input")
+        st.link_button("Open report in Power BI instead", POWERBI_REPORT_URL)
 
 
 def render_bill_import():
