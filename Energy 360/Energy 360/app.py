@@ -1851,6 +1851,49 @@ def _save_bill_line(bill_id, line, meter_id, replace_existing):
         save_crud_record("bill_lines", line)
 
 
+def _bill_gaps(property_id, account_id, bill_id, start, end):
+    """Periods with no bill between the new bill and its neighbours on the same utility account."""
+    start, end = pd.to_datetime(start, errors="coerce"), pd.to_datetime(end, errors="coerce")
+    if not account_id or pd.isna(start) or pd.isna(end):
+        return []
+    table, key = data_client().crud_table("bills")
+    lit = lambda v: "'" + str(v).replace("'", "''") + "'"
+    df = data_client().query(f"""
+        SELECT {key} AS bill_key, bill_number, bill_period_start, bill_period_end
+        FROM {data_client().qschema}.{table}
+        WHERE property_id={lit(property_id)} AND utility_account_id={lit(account_id)}
+          AND bill_period_start IS NOT NULL AND bill_period_end IS NOT NULL""")
+    if df.empty:
+        return []
+    df = df[df["bill_key"].astype(str) != str(bill_id)].copy()
+    df["s"], df["e"] = pd.to_datetime(df["bill_period_start"]), pd.to_datetime(df["bill_period_end"])
+    gaps = []
+    before = df[df["e"] < start].sort_values("e")
+    if len(before):
+        prev = before.iloc[-1]
+        if (start - prev["e"]).days > 2:
+            gaps.append({"from": (prev["e"] + pd.Timedelta(days=1)).date(), "to": (start - pd.Timedelta(days=1)).date(),
+                         "after": f"{prev['bill_number']} ({prev['s'].date()} to {prev['e'].date()})"})
+    after = df[df["s"] > end].sort_values("s")
+    if len(after):
+        nxt = after.iloc[0]
+        if (nxt["s"] - end).days > 2:
+            gaps.append({"from": (end + pd.Timedelta(days=1)).date(), "to": (nxt["s"] - pd.Timedelta(days=1)).date(),
+                         "after": f"{nxt['bill_number']} ({nxt['s'].date()} to {nxt['e'].date()})", "next": True})
+    return gaps
+
+
+@st.dialog("Missing bill between these dates", width="large")
+def _missing_bill_dialog(info):
+    st.write(f"Bill **{info['bill_number']}** ({info['start']} to {info['end']}) was saved. "
+             "There is no bill on this utility account for the period below, so a bill may be missing:")
+    for g in info["gaps"]:
+        side = "next bill" if g.get("next") else "previous bill"
+        st.markdown(f"- **{g['from']} to {g['to']}** (between this bill and the {side} {g['after']})")
+    if st.button("OK", type="primary", key="bill_gap_ok"):
+        st.rerun()
+
+
 def _save_single_bill(overwrite_id, payload):
     """Load (or overwrite) one reviewed bill from the Bills tab and show the outcome."""
     values = dict(payload["bill_values"])
@@ -1871,6 +1914,14 @@ def _save_single_bill(overwrite_id, payload):
     st.session_state.get(payload["pending_key"], {}).pop(payload["path"], None)
     clear_property_crud_cache()
     get_property_bills.clear()
+    try:
+        gaps = _bill_gaps(payload["property_id"], values.get("utility_account_id"), bill_id,
+                          values.get("bill_period_start"), values.get("bill_period_end"))
+        if gaps:
+            st.session_state["bill_gap_info"] = {"bill_number": values.get("bill_number"), "gaps": gaps,
+                                                 "start": values.get("bill_period_start"), "end": values.get("bill_period_end")}
+    except Exception:
+        pass  # the gap check is only a heads-up; never block a saved bill
     st.session_state["bill_save_notice"] = ("Bill overwritten with the new PDF and values." if overwrite_id
                                             else "Bill, vendor, utility account and meter details loaded successfully.")
 
@@ -1979,6 +2030,9 @@ def _render_bill_pdf_manager(property_id):
     notice = st.session_state.pop("bill_save_notice", None)
     if notice:
         (st.error if notice.startswith("Bill was not saved") else st.success)(notice)
+    gap_info = st.session_state.pop("bill_gap_info", None)
+    if gap_info:
+        _missing_bill_dialog(gap_info)
 
     pending_key = f"bill_pdf_pending_{property_id}"
     for path, doc in list(st.session_state.get(pending_key, {}).items()):
