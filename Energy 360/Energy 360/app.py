@@ -4178,7 +4178,9 @@ POWERBI_REPORT_URL = os.getenv("ENERGY360_POWERBI_URL") or (
     "https://app.powerbi.com/links/s6XQtMuUbG?ctid=6c64a2b9-1ece-4dae-be66-4353ed164835&pbi_source=linkShare")
 
 
-POWERBI_EMBED_URL = (os.getenv("ENERGY360_POWERBI_EMBED_URL") or "").strip()
+POWERBI_EMBED_URL = (os.getenv("ENERGY360_POWERBI_EMBED_URL") or
+    "https://app.powerbi.com/reportEmbed?reportId=27ebee93-528f-4282-84f3-a4fb4d76514b&autoAuth=true"
+    "&ctid=6c64a2b9-1ece-4dae-be66-4353ed164835").strip()
 
 
 def _powerbi_embed_url(text):
@@ -4194,7 +4196,7 @@ def render_powerbi_report():
     pasted = _powerbi_embed_url(st.session_state.get("powerbi_embed_input", ""))
     embed = POWERBI_EMBED_URL or pasted
     if embed:
-        st.components.v1.iframe(embed, height=820, scrolling=True)
+        st.components.v1.iframe(embed, height=780, scrolling=True)
         with st.expander("Report not showing?"):
             st.write("Power BI shows a blocked or blank frame when the link is not an embed link. "
                      "Use File, Embed report, Website or portal in Power BI and paste that link here.")
