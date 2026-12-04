@@ -1409,7 +1409,7 @@ def _bulk_number(value):
     return text or None
 
 
-def _bulk_read_pdfs(uploads):
+def _bulk_read_pdfs(uploads, imported=frozenset(), progress=None):
     """Read each uploaded PDF and work out which property, account, meter and commodity it belongs to."""
     from services.bill_matching import match_bill
     from pypdf import PdfReader
@@ -1418,7 +1418,9 @@ def _bulk_read_pdfs(uploads):
     batch = st.session_state.setdefault("bulk_bill_batch", [])
     known = {item["hash"] for item in batch}
     problems = []
-    for upload in uploads:
+    for number, upload in enumerate(uploads, start=1):
+        if progress:
+            progress(number, upload.name)
         try:
             raw = upload.getvalue()
             if not raw.startswith(b"%PDF"):
@@ -1432,7 +1434,8 @@ def _bulk_read_pdfs(uploads):
             fields = _bill_pdf_extract(raw)
             match = match_bill(upload.name, text, fields, catalog, properties)
             batch.append({"id": uuid.uuid4().hex[:10], "name": upload.name, "raw": raw, "hash": digest,
-                          "fields": fields, "match": match, "error": ""})
+                          "fields": fields, "match": match, "error": "",
+                          "source": getattr(upload, "path", ""), "already": digest[:10] in imported})
             known.add(digest)
         except Exception as exc:
             problems.append(f"{upload.name}: {exc}")
@@ -1501,20 +1504,103 @@ def _bulk_save_bills(items, catalog):
     return results
 
 
-def _render_bulk_bill_upload():
-    st.markdown("#### Bulk Upload Bills (All Properties)")
-    with st.expander("＋ Upload PDFs for several properties at once", expanded=True):
+class _VolumePdf:
+    """A PDF that sits in a Unity Catalog Volume folder; it is only downloaded when read."""
+    def __init__(self, name, path):
+        self.name, self.path = name, path
+
+    def getvalue(self):
+        stream = _bill_volume_client().files.download(file_path=self.path).contents
+        return stream.read() if hasattr(stream, "read") else bytes(stream)
+
+
+def _volume_entries(path):
+    folders, pdfs = [], []
+    for entry in _bill_volume_client().files.list_directory_contents(directory_path=path):
+        name = str(getattr(entry, "name", "") or os.path.basename(str(entry.path)))
+        if getattr(entry, "is_directory", False):
+            folders.append((name, str(entry.path)))
+        elif name.lower().endswith(".pdf"):
+            pdfs.append((name, str(entry.path)))
+    return sorted(folders), sorted(pdfs)
+
+
+def _volume_pdfs(path, include_subfolders, limit=300):
+    found, pending = [], [path]
+    while pending and len(found) < limit:
+        folders, pdfs = _volume_entries(pending.pop())
+        found += [_VolumePdf(n, p) for n, p in pdfs]
+        if include_subfolders:
+            pending += [p for _, p in reversed(folders)]
+    return found[:limit]
+
+
+def _imported_bill_hashes():
+    """Bills already loaded from a PDF: the stored file name starts with the first 10 characters of its hash."""
+    table, _ = data_client().crud_table("bills")
+    names = {c["name"] for c in get_crud_columns("bills")}
+    column = next((n for n in ("source_document_uri", "source_file_path", "source_document_path", "source_document",
+                               "document_path", "pdf_file_path") if n in names), None)
+    if not column:
+        return set()
+    df = data_client().query(f"SELECT {column} AS p FROM {data_client().qschema}.{table} WHERE {column} IS NOT NULL")
+    found = set()
+    for value in df["p"]:
+        m = re.search(r"/([0-9a-f]{10})_[^/]*$", str(value))
+        if m:
+            found.add(m.group(1))
+    return found
+
+
+def _render_bill_import_page():
+    root = (os.getenv("ENERGY360_BILLS_VOLUME_PATH") or "/Volumes/energy/energy/energy360data").rstrip("/")
+    dir_key = "bill_import_folder"
+    st.session_state.setdefault(dir_key, root)
+
+    def _go(path):
+        st.session_state[dir_key] = path
+
+    with st.container():
         try:
             catalog = get_bill_match_catalog()
             properties = get_property_list()
         except Exception as exc:
             st.error(f"Could not load properties and accounts: {exc}")
             return
-        uploads = st.file_uploader("Choose PDF bills", type=["pdf"], accept_multiple_files=True, key="bulk_bill_upload")
-        if st.button("Read and Match PDFs", type="primary", key="bulk_bill_read", disabled=not uploads):
-            with st.spinner("Reading PDFs..."):
-                for message in _bulk_read_pdfs(uploads):
-                    st.error(message)
+
+        st.markdown("### Choose Folder")
+        current = st.text_input("Databricks folder (Volume path)", key=dir_key).strip().rstrip("/") or root
+        folders, here = [], []
+        try:
+            folders, here = _volume_entries(current)
+        except Exception as exc:
+            st.error(f"Cannot open this folder: {exc}. The app needs permission to read this Volume.")
+        nav = st.columns([2.4, 0.8, 0.8, 1.2])
+        pick = nav[0].selectbox("Subfolders", [""] + [p for _, p in folders], key=f"bill_import_sub_{current}",
+                                format_func=lambda x: os.path.basename(x) if x else "Open a subfolder…",
+                                label_visibility="collapsed")
+        nav[1].button("Open", key="bill_import_open", disabled=not pick, on_click=_go, args=(pick,), use_container_width=True)
+        parent = current.rsplit("/", 1)[0] if current.count("/") > 4 else current
+        nav[2].button("Up", key="bill_import_up", disabled=parent == current, on_click=_go, args=(parent,), use_container_width=True)
+        recursive = nav[3].checkbox("Include subfolders", value=True, key="bill_import_recursive")
+        st.caption(f"{len(here)} PDF file(s) directly in this folder.")
+        if st.button("Scan Folder and Match Bills", type="primary", key="bill_import_scan"):
+            try:
+                files = _volume_pdfs(current, recursive)
+                if not files:
+                    st.warning("No PDF files were found in this folder.")
+                else:
+                    bar = st.progress(0.0, text="Reading PDFs…")
+                    total = len(files)
+                    def _tick(number, name):
+                        bar.progress(min(number / total, 1.0), text=f"Reading {number} of {total}: {name}")
+                    st.session_state["bulk_bill_batch"] = []
+                    st.session_state["bulk_bill_results"] = []
+                    for message in _bulk_read_pdfs(files, _imported_bill_hashes(), _tick):
+                        st.error(message)
+                    bar.empty()
+            except Exception as exc:
+                st.error(f"Could not scan the folder: {exc}")
 
         batch = st.session_state.get("bulk_bill_batch", [])
         if st.session_state.get("bulk_bill_results"):
@@ -1525,8 +1611,9 @@ def _render_bulk_bill_upload():
 
         prop_names = {str(r.property_id): str(r.property_name) for r in properties.itertuples()}
         prop_ids = [""] + list(prop_names)
-        st.caption("Each PDF is placed under the property, utility account, meter and commodity it matched. "
-                   "Check the rows marked Check, correct anything that is wrong, then save.")
+        st.markdown("### Review and Save")
+        st.caption("Each PDF is filed under the property, utility account, meter and commodity it matched. "
+                   "Check the rows marked Check, correct anything that is wrong, then save. The original files stay in your folder.")
         head = st.columns([0.45, 2.1, 2.1, 2.1, 2.1, 1.6, 1.4])
         for col, title in zip(head, ["", "File", "Property", "Utility Account", "Meter", "Bill Number", "Commodity"]):
             col.markdown(f"**{title}**")
@@ -1537,6 +1624,8 @@ def _render_bulk_bill_upload():
             reasons = list(m["issues"])
             if not f.get("bill_number"):
                 reasons.append("Bill number not found, type it in")
+            if item.get("already"):
+                reasons.append("Already imported earlier")
             ready = bool(m["property_id"] and m["account_id"] and not reasons)
             cols = st.columns([0.45, 2.1, 2.1, 2.1, 2.1, 1.6, 1.4])
             include = cols[0].checkbox("Include", value=ready, key=f"bb_inc_{iid}", label_visibility="collapsed")
@@ -2408,7 +2497,7 @@ def _choose_page(page_name):
 def filters():
     groups = [
         ("OVERVIEW", ["Executive Dashboard"]),
-        ("OPERATIONS", ["Property Energy Management", "Energy Compliance", "Budgets / Savings", "Contract Portfolio"]),
+        ("OPERATIONS", ["Property Energy Management", "Energy Compliance", "Budgets / Savings", "Contract Portfolio", "Bill Import"]),
         ("SUSTAINABILITY & MARKETS", [
             "Energy Generation", "Transmission & Distribution", "Energy Consumption",
             "Asset Management", "Forecasting & Analytics", "Sustainability",
@@ -2432,7 +2521,7 @@ def filters():
                 icon = {
                     "Executive Dashboard":"◉", "Energy Generation":"▥",
                     "Transmission & Distribution":"⚡", "Energy Consumption":"♧",
-                    "Property Energy Management":"⌂", "Energy Compliance":"▣", "Budgets / Savings":"▤", "Contract Portfolio":"▤", "Asset Management":"⚙", "Forecasting & Analytics":"⌁",
+                    "Property Energy Management":"⌂", "Energy Compliance":"▣", "Budgets / Savings":"▤", "Contract Portfolio":"▤", "Bill Import":"⇪", "Asset Management":"⚙", "Forecasting & Analytics":"⌁",
                     "Sustainability":"❧", "Energy Cost & Trading":"▤",
                     "Geographical Analysis":"⌖", "Reports & Insights":"▣",
                 }.get(page_name, "•")
@@ -2598,6 +2687,7 @@ _HERO_ICONS = {
     "Energy Compliance": '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6l-8-3z"/><path d="m9 12 2 2 4-4"/>',
     "Budgets / Savings": '<circle cx="12" cy="12" r="9"/><path d="M14.5 9.2c-.4-.8-1.300-1.200-2.500-1.200-1.500 0-2.500.7-2.500 1.800 0 2.400 5 1.200 5 3.600 0 1.100-1.100 1.800-2.500 1.800-1.200 0-2.100-.4-2.500-1.200M12 6.500v1.500M12 16v1.500"/>',
     "Contract Portfolio": '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h6"/>',
+    "Bill Import": '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',
     "Energy Generation": '<path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/>',
     "Transmission & Distribution": '<path d="M12 2v6M6 8h12M8 8l-3 14M16 8l3 14M9 14h6"/>',
     "Energy Consumption": '<path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M22 20H2"/>',
@@ -2633,6 +2723,7 @@ def render_hero(page):
         "Energy Compliance": "Track property energy, water and emissions performance against applicable building benchmarking and performance requirements.",
         "Budgets / Savings": "Compare approved property energy budgets with actual costs and monitor planned and realized savings initiatives.",
         "Contract Portfolio": "Complete contract register across all properties and meters, with duration and expiry monitoring.",
+        "Bill Import": "Pick a Databricks folder and every bill PDF in it is filed under its property, account, meter and commodity.",
         "Asset Management": "Monitor energy assets, operational health, performance and maintenance indicators.",
         "Forecasting & Analytics": "Explore energy trends, historical performance and analytical insights for better planning.",
         "Sustainability": "Track carbon emissions, clean energy contribution and sustainability performance.",
@@ -3838,6 +3929,11 @@ def render_contract_management(property_id, meters):
                     st.code(str(exc))
 
 
+def render_bill_import():
+    page_heading("Bill Import", "Pick a Databricks folder and every bill PDF in it is filed under its property, account, meter and commodity.")
+    _render_bill_import_page()
+
+
 def render_contract_portfolio():
     page_heading(
         "Contract Portfolio",
@@ -4827,8 +4923,6 @@ def render_property_energy_management():
     elif active_section == "Property Contracts":
         render_crud_entity("property_contracts", "Property Contracts", selected_id)
     elif active_section == "Bills":
-        _render_bulk_bill_upload()
-        st.divider()
         _render_bill_pdf_manager(selected_id)
         st.divider()
         render_crud_entity("bills", "Utility Bills", selected_id)
@@ -4849,6 +4943,7 @@ AI_PAGE_MAP = {
     "Energy Compliance": "Energy Compliance",
     "Budgets / Savings": "Budgets / Savings",
     "Contract Portfolio": "Contract Portfolio",
+    "Bill Import": "Bill Import",
     "Energy Generation": "Energy Generation",
     "Transmission & Distribution": "Transmission & Distribution",
     "Energy Consumption": "Energy Consumption",
@@ -5150,6 +5245,7 @@ try:
     elif page=="Energy Compliance": render_energy_compliance()
     elif page=="Budgets / Savings": render_budgets_savings()
     elif page=="Contract Portfolio": render_contract_portfolio()
+    elif page=="Bill Import": render_bill_import()
     elif page=="Asset Management": render_assets(start_d,end_d,state)
     elif page=="Forecasting & Analytics": render_forecasting(start_d,end_d,state)
     elif page=="Sustainability": render_sustainability(start_d,end_d,state)
