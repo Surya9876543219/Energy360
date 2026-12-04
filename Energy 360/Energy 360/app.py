@@ -2678,6 +2678,7 @@ def filters():
             "Energy Cost & Trading",
         ]),
         ("INSIGHTS", ["Geographical Analysis", "Reports & Insights"]),
+        ("POWER BI", ["Power BI Report"]),
     ]
     if "active_energy_page" not in st.session_state:
         st.session_state["active_energy_page"] = "Executive Dashboard"
@@ -2695,9 +2696,9 @@ def filters():
                 icon = {
                     "Executive Dashboard":"◉", "Energy Generation":"▥",
                     "Transmission & Distribution":"⚡", "Energy Consumption":"♧",
-                    "Property Energy Management":"⌂", "Energy Compliance":"▣", "Budgets / Savings":"▤", "Contract Portfolio":"▤", "Bill Import":"⇪", "Asset Management":"⚙", "Forecasting & Analytics":"⌁",
+                    "Property Energy Management":"⌂", "Energy Compliance":"▣", "Budgets / Savings":"▤", "Contract Portfolio":"▤", "Bill Import":"⇪", "Power BI Report":"▦", "Asset Management":"⚙", "Forecasting & Analytics":"⌁",
                     "Sustainability":"❧", "Energy Cost & Trading":"▤",
-                    "Geographical Analysis":"⌖", "Reports & Insights":"▣",
+                    "Geographical Analysis":"⌖", "Reports & Insights":"▣", "Power BI Report":"▦",
                 }.get(page_name, "•")
                 st.button(
                     f"{icon}   {page_name}",
@@ -2832,6 +2833,7 @@ button[data-testid="stExpandSidebarButton"]:hover,
 }
 .stApp [data-testid="stMain"] button[kind="primary"],
 .stApp [data-testid="stMain"] [data-testid="stBaseButton-primary"],
+.stApp [data-testid="stMain"] [data-testid="stBaseLinkButton-primary"],
 [data-testid="stDialog"] button[kind="primary"],
 [data-testid="stDialog"] [data-testid="stBaseButton-primary"] {
     background: linear-gradient(90deg,#0AA6BD,#0794B5) !important; border: 1px solid #27C3D4 !important;
@@ -2839,7 +2841,8 @@ button[data-testid="stExpandSidebarButton"]:hover,
 }
 .stApp [data-testid="stMain"] button[kind="primary"]:hover,
 [data-testid="stDialog"] button[kind="primary"]:hover { filter: brightness(1.08); border-color: #7BE0EC !important; }
-.stApp [data-testid="stMain"] button[kind="primary"] p, [data-testid="stDialog"] button[kind="primary"] p { color: #FFFFFF !important; }
+.stApp [data-testid="stMain"] button[kind="primary"] p, [data-testid="stDialog"] button[kind="primary"] p,
+.stApp [data-testid="stMain"] [data-testid="stBaseLinkButton-primary"] p { color: #FFFFFF !important; }
 .stApp [data-testid="stMain"] button[kind="secondary"], [data-testid="stDialog"] button[kind="secondary"] {
     border-radius: 8px !important; border-color: #C9D6E3 !important; color: #0A3560 !important; font-weight: 600 !important;
 }
@@ -2889,6 +2892,8 @@ _HERO_ICONS = {
     "Energy Compliance": '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6l-8-3z"/><path d="m9 12 2 2 4-4"/>',
     "Budgets / Savings": '<circle cx="12" cy="12" r="9"/><path d="M14.5 9.2c-.4-.8-1.300-1.200-2.500-1.200-1.500 0-2.500.7-2.500 1.800 0 2.400 5 1.200 5 3.600 0 1.100-1.100 1.800-2.500 1.800-1.200 0-2.100-.4-2.500-1.200M12 6.500v1.500M12 16v1.500"/>',
     "Contract Portfolio": '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h6"/>',
+    "Power BI Report": '<rect x="4" y="12" width="4" height="8" rx="1"/><rect x="10" y="7" width="4" height="13" rx="1"/><rect x="16" y="3" width="4" height="17" rx="1"/>',
+    "Power BI Report": '<rect x="4" y="12" width="4" height="8" rx="1"/><rect x="10" y="7" width="4" height="13" rx="1"/><rect x="16" y="3" width="4" height="17" rx="1"/>',
     "Bill Import": '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',
     "Energy Generation": '<path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/>',
     "Transmission & Distribution": '<path d="M12 2v6M6 8h12M8 8l-3 14M16 8l3 14M9 14h6"/>',
@@ -2925,7 +2930,9 @@ def render_hero(page):
         "Energy Compliance": "Track property energy, water and emissions performance against applicable building benchmarking and performance requirements.",
         "Budgets / Savings": "Compare approved property energy budgets with actual costs and monitor planned and realized savings initiatives.",
         "Contract Portfolio": "Complete contract register across all properties and meters, with duration and expiry monitoring.",
+        "Power BI Report": "Interactive Power BI report for Energy 360.",
         "Bill Import": "Pick a Databricks folder and every bill PDF in it is filed under its property, account, meter and commodity.",
+        "Power BI Report": "Your Power BI report, embedded in Energy 360.",
         "Asset Management": "Monitor energy assets, operational health, performance and maintenance indicators.",
         "Forecasting & Analytics": "Explore energy trends, historical performance and analytical insights for better planning.",
         "Sustainability": "Track carbon emissions, clean energy contribution and sustainability performance.",
@@ -4131,6 +4138,54 @@ def render_contract_management(property_id, meters):
                     st.code(str(exc))
 
 
+def _powerbi_url_ok(url):
+    """Only Microsoft Power BI / Fabric report links may be embedded."""
+    from urllib.parse import urlparse
+    parts = urlparse(str(url).strip())
+    host = (parts.hostname or "").lower()
+    return parts.scheme == "https" and (host.endswith(".powerbi.com") or host == "powerbi.com"
+                                        or host.endswith(".powerbigov.us") or host.endswith("fabric.microsoft.com"))
+
+
+def render_powerbi():
+    page_heading("Power BI Report", "Your Power BI report, embedded in Energy 360.")
+    url = (os.getenv("ENERGY360_POWERBI_URL") or st.session_state.get("powerbi_url_override") or "").strip()
+    if not url:
+        st.info("No Power BI report is linked yet. Paste the report's embed link below to show it here for this session. "
+                "To keep it for everyone, set it as ENERGY360_POWERBI_URL in the app settings.")
+        pasted = st.text_input("Power BI report link", placeholder="https://app.powerbi.com/view?r=...", key="powerbi_url_input").strip()
+        if pasted:
+            if _powerbi_url_ok(pasted):
+                st.session_state["powerbi_url_override"] = pasted
+                st.rerun()
+            else:
+                st.error("Use a link that starts with https:// and points to app.powerbi.com.")
+        return
+    if not _powerbi_url_ok(url):
+        st.error("The configured Power BI link is not a valid Power BI address.")
+        return
+    top = st.columns([5, 1.4])
+    top[1].link_button("Open in Power BI", url, use_container_width=True)
+    if st.session_state.get("powerbi_url_override") and not os.getenv("ENERGY360_POWERBI_URL"):
+        if top[0].button("Change report link", key="powerbi_change"):
+            st.session_state.pop("powerbi_url_override", None)
+            st.rerun()
+    st.components.v1.iframe(url, height=820, scrolling=True)
+    st.caption("If the report stays blank, your organisation may require a Power BI sign-in. Use Open in Power BI.")
+
+
+POWERBI_REPORT_URL = os.getenv("ENERGY360_POWERBI_URL") or (
+    "https://app.powerbi.com/links/s6XQtMuUbG?ctid=6c64a2b9-1ece-4dae-be66-4353ed164835&pbi_source=linkShare")
+
+
+def render_powerbi_report():
+    page_heading("Power BI Report", "Interactive Power BI report for Energy 360.")
+    st.link_button("Open report in Power BI", POWERBI_REPORT_URL, type="primary")
+    st.components.v1.iframe(POWERBI_REPORT_URL, height=820, scrolling=True)
+    st.caption("If the area above stays blank, Power BI does not allow this link to be shown inside another page. "
+               "Use the button, or publish the report with an embed link and set it as ENERGY360_POWERBI_URL.")
+
+
 def render_bill_import():
     page_heading("Bill Import", "Pick a Databricks folder and every bill PDF in it is filed under its property, account, meter and commodity.")
     _render_bill_import_page()
@@ -5146,6 +5201,7 @@ AI_PAGE_MAP = {
     "Budgets / Savings": "Budgets / Savings",
     "Contract Portfolio": "Contract Portfolio",
     "Bill Import": "Bill Import",
+    "Power BI Report": "Power BI Report",
     "Energy Generation": "Energy Generation",
     "Transmission & Distribution": "Transmission & Distribution",
     "Energy Consumption": "Energy Consumption",
@@ -5448,6 +5504,8 @@ try:
     elif page=="Budgets / Savings": render_budgets_savings()
     elif page=="Contract Portfolio": render_contract_portfolio()
     elif page=="Bill Import": render_bill_import()
+    elif page=="Power BI Report": render_powerbi_report()
+    elif page=="Power BI Report": render_powerbi()
     elif page=="Asset Management": render_assets(start_d,end_d,state)
     elif page=="Forecasting & Analytics": render_forecasting(start_d,end_d,state)
     elif page=="Sustainability": render_sustainability(start_d,end_d,state)

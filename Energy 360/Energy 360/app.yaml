@@ -20,3 +20,6 @@ env:
     valueFrom: model
   - name: ENERGY360_BILLS_VOLUME_PATH
     valueFrom: bills-volume
+  # Paste your Power BI report embed link here to show it for everyone (page: Power BI Report).
+  - name: ENERGY360_POWERBI_URL
+    value: ""
