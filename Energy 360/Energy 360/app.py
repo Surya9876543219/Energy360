@@ -4178,12 +4178,21 @@ POWERBI_REPORT_URL = os.getenv("ENERGY360_POWERBI_URL") or (
     "https://app.powerbi.com/links/s6XQtMuUbG?ctid=6c64a2b9-1ece-4dae-be66-4353ed164835&pbi_source=linkShare")
 
 
+POWERBI_EMBED_URL = (os.getenv("ENERGY360_POWERBI_EMBED_URL") or "").strip()
+
+
 def render_powerbi_report():
     page_heading("Power BI Report", "Interactive Power BI report for Energy 360.")
-    st.link_button("Open report in Power BI", POWERBI_REPORT_URL, type="primary")
-    st.components.v1.iframe(POWERBI_REPORT_URL, height=820, scrolling=True)
-    st.caption("If the area above stays blank, Power BI does not allow this link to be shown inside another page. "
-               "Use the button, or publish the report with an embed link and set it as ENERGY360_POWERBI_URL.")
+    if POWERBI_EMBED_URL:
+        st.link_button("Open report in Power BI", POWERBI_REPORT_URL)
+        st.components.v1.iframe(POWERBI_EMBED_URL, height=820, scrolling=True)
+        return
+    # A Power BI share link cannot be displayed inside another page (Power BI refuses the connection),
+    # so show a clear way in instead of a blank frame until an embed link is configured.
+    with st.container(border=True):
+        st.markdown("### Energy 360 Power BI Report")
+        st.write("Open the report in Power BI. You sign in with your normal Power BI account.")
+        st.link_button("Open report in Power BI", POWERBI_REPORT_URL, type="primary")
 
 
 def render_bill_import():
