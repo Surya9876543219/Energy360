@@ -69,14 +69,20 @@ def match_bill(filename, pdf_text, fields, catalog, properties):
     acct_rows = cat[cat["utility_account_id"].notna()].drop_duplicates("utility_account_id") if len(cat) else cat
     meter_rows = cat[cat["meter_id"].notna()].drop_duplicates("meter_id") if len(cat) else cat
 
-    def hits(rows, column, min_len):
-        out = rows[[_found(v, tokens, squashed, min_len) for v in rows[column]]] if len(rows) else rows
-        if len(out):
-            out = out.assign(_len=out[column].map(lambda v: len(_norm(v)))).sort_values("_len", ascending=False)
-        return out
+    def hits(rows, columns, min_len):
+        """Rows whose printed number or database ID shows up in the bill, longest match first."""
+        if not len(rows):
+            return rows
+        mask, longest = [], []
+        for _, r in rows.iterrows():
+            found = [len(_norm(r[c])) for c in columns if _found(r[c], tokens, squashed, min_len)]
+            mask.append(bool(found))
+            longest.append(max(found) if found else 0)
+        out = rows[mask].assign(_len=[n for n, k in zip(longest, mask) if k])
+        return out.sort_values("_len", ascending=False)
 
-    acct_hits = hits(acct_rows, "account_number", 5)
-    meter_hits = hits(meter_rows, "meter_number", 4)
+    acct_hits = hits(acct_rows, ["account_number", "utility_account_id"], 5)
+    meter_hits = hits(meter_rows, ["meter_number", "meter_id"], 4)
 
     # An account number that sits right next to the words "account" in the bill is the most reliable.
     extracted_account = _norm(fields.get("account_number"))
@@ -107,7 +113,8 @@ def match_bill(filename, pdf_text, fields, catalog, properties):
             name = _text(p.get("property_name")).lower()
             code = _text(p.get("property_code"))
             addr = _text(p.get("address_line_1")).lower()
-            if (name and name in low) or (addr and len(addr) > 6 and addr in low) or (len(_norm(code)) >= 3 and _norm(code) in tokens):
+            if (name and name in low) or (addr and len(addr) > 6 and addr in low) or (len(_norm(code)) >= 3 and _norm(code) in tokens) \
+                    or (len(_norm(p.get("property_id"))) >= 5 and _found(p.get("property_id"), tokens, squashed, 5)):
                 named.append(str(p["property_id"]))
         named = list(dict.fromkeys(named))
         if len(named) == 1:

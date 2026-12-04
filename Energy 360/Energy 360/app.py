@@ -1253,34 +1253,85 @@ def _bill_volume_client():
     return WorkspaceClient()
 
 
+_BILL_TABLE_LABELS = {
+    "bill number": "bill_number", "invoice number": "bill_number", "invoice no": "bill_number", "invoice #": "bill_number",
+    "invoice id": "bill_number", "bill no": "bill_number", "bill id": "bill_number",
+    "invoice date": "invoice_date", "bill date": "invoice_date", "statement date": "invoice_date",
+    "due date": "due_date", "payment due date": "due_date", "payment due": "due_date",
+    "billing period": "period", "service period": "period", "bill period": "period",
+    "property id": "property_id",
+    "utility account": "account_number", "account number": "account_number", "account no": "account_number",
+    "account id": "account_number", "account": "account_number",
+    "meter id": "meter_number", "meter number": "meter_number", "meter no": "meter_number", "meter": "meter_number",
+    "usage quantity": "total_usage_quantity", "usage": "total_usage_quantity", "consumption": "total_usage_quantity",
+    "unit": "usage_unit", "uom": "usage_unit", "commodity": "_commodity",
+}
+
+
+def _bill_table_values(text):
+    """Bills often print a row of headings and then the row of values; pair them up in order."""
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    key = lambda ln: re.sub(r"\s+", " ", ln.lower().rstrip(":").strip())
+    found = {}
+    i = 0
+    while i < len(lines):
+        if key(lines[i]) in _BILL_TABLE_LABELS:
+            run = []
+            while i < len(lines) and key(lines[i]) in _BILL_TABLE_LABELS:
+                run.append(_BILL_TABLE_LABELS[key(lines[i])])
+                i += 1
+            values = lines[i:i + len(run)]
+            if len(values) == len(run) and not any(key(v) in _BILL_TABLE_LABELS for v in values):
+                for field, value in zip(run, values):
+                    found.setdefault(field, value)
+                i += len(run)
+            continue
+        i += 1
+    return found
+
+
 def _bill_pdf_extract(pdf_bytes):
     from pypdf import PdfReader
-    text = " ".join((page.extract_text() or "") for page in PdfReader(io.BytesIO(pdf_bytes)).pages)
+    text = "\n".join((page.extract_text() or "") for page in PdfReader(io.BytesIO(pdf_bytes)).pages)
     if not text.strip():
         raise ValueError("No selectable text found. This appears to be a scanned PDF; OCR is not enabled.")
+    flat = " ".join(text.split())
     def pick(patterns):
         for pattern in patterns:
-            m = re.search(pattern, text, re.I)
+            m = re.search(pattern, flat, re.I)
             if m:
                 return m.group(1).strip()
         return ""
     amt = r"([0-9][0-9,]*(?:\.[0-9]{1,2})?)"
     dt = r"([0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{1,2}[/-][0-9]{1,2}[/-][0-9]{2,4})"
-    return {
-        "account_number": pick([r"(?:utility\s+)?account\s*(?:number|no\.?|#|id)?\s*[:#-]?\s*([A-Z0-9-]+)"]),
-        "meter_number": pick([r"meter\s*(?:number|no\.?|#|id)?\s*[:#-]?\s*([A-Z0-9-]+)"]),
-        "bill_number": pick([r"(?:invoice|bill)\s*(?:number|no\.?|#|id)\s*[:#-]?\s*([A-Z0-9/-]+)"]),
-        "invoice_date": pick([rf"(?:invoice|bill)\s*date\s*[:#-]?\s*{dt}"]),
-        "due_date": pick([rf"(?:payment\s+)?due\s*date\s*[:#-]?\s*{dt}"]),
-        "bill_period_start": pick([rf"(?:service|billing|bill)\s*period\s*(?:from|start)?\s*[:#-]?\s*{dt}"]),
-        "bill_period_end": pick([rf"(?:service|billing|bill)\s*period\s*(?:to|through|end)?\s*[:#-]?\s*{dt}"]),
-        "total_usage_quantity": pick([rf"(?:total\s+)?(?:usage|consumption)\s*(?:quantity|used)?\s*[:#-]?\s*{amt}"]),
-        "usage_unit": pick([r"(?:usage|consumption)\s*(?:unit)?\s*[:#-]?\s*(kwh|mwh|therms?|ccf|gallons?|gal|m3)"]),
+    ident = r"((?=[A-Z0-9/_-]*\d)[A-Z0-9/_-]{3,})"      # an identifier always has a digit in it
+    table = _bill_table_values(text)
+    out = {
+        "account_number": table.get("account_number") or pick([rf"(?:utility\s+)?account\s*(?:number|no\.?|#|id)?\s*[:#-]?\s*{ident}"]),
+        "meter_number": table.get("meter_number") or pick([rf"meter\s*(?:number|no\.?|#|id)?\s*[:#-]?\s*{ident}"]),
+        "bill_number": table.get("bill_number") or pick([rf"(?:invoice|bill)\s*(?:number|no\.?|#|id)\s*[:#-]?\s*{ident}",
+                                                        r"\b((?:INV|BILL)[-_/][A-Z0-9][A-Z0-9/_-]*)"]),
+        "invoice_date": table.get("invoice_date") or pick([rf"(?:invoice|bill)\s*date\s*[:#-]?\s*{dt}"]),
+        "due_date": table.get("due_date") or pick([rf"(?:payment\s+)?due\s*date\s*[:#-]?\s*{dt}"]),
+        "bill_period_start": "", "bill_period_end": "",
+        "total_usage_quantity": table.get("total_usage_quantity") or pick([rf"(?:total\s+)?(?:usage|consumption)\s*(?:quantity|used)?\s*[:#-]?\s*{amt}"]),
+        "usage_unit": table.get("usage_unit") or pick([r"(?:usage|consumption)\s*(?:unit)?\s*[:#-]?\s*(kwh|mwh|therms?|ccf|gallons?|gal|m3)"]),
         "subtotal_amount": pick([rf"(?:sub\s*total|subtotal)\s*[:#-]?\s*\$?\s*{amt}"]),
         "tax_amount": pick([rf"(?:sales\s+)?tax(?:es)?\s*[:#-]?\s*\$?\s*{amt}"]),
-        "total_amount": pick([rf"(?:total\s+amount|amount\s+due|current\s+charges|total\s+due)\s*[:#-]?\s*\$?\s*{amt}"]),
+        "total_amount": pick([rf"(?:total\s+amount\s+due|total\s+amount|amount\s+due|current\s+charges|total\s+due)\s*[:#-]?\s*\$?\s*{amt}"]),
         "currency_code": "USD" if "$" in text or re.search(r"\bUSD\b", text, re.I) else "",
     }
+    period = table.get("period") or pick([rf"(?:service|billing|bill)\s*period\s*(?:from)?\s*[:#-]?\s*({dt}\s*(?:to|through|-|–)\s*{dt})"])
+    parts = re.split(r"\s+(?:to|through|-|–)\s+", period.strip(), maxsplit=1) if period else []
+    if len(parts) == 2:
+        out["bill_period_start"], out["bill_period_end"] = parts[0].strip(), parts[1].strip()
+    if not out["usage_unit"]:
+        m = re.search(r"[0-9][0-9,]*(?:\.[0-9]+)?\s*(kwh|mwh|therms?|ccf|gallons?|gal)\b", flat, re.I)
+        out["usage_unit"] = m.group(1) if m else ""
+    if not out["total_usage_quantity"]:
+        m = re.search(r"([0-9][0-9,]*(?:\.[0-9]+)?)\s*(?:kwh|mwh|therms?|ccf|gallons?|gal)\b", flat, re.I)
+        out["total_usage_quantity"] = m.group(1) if m else ""
+    return out
 
 
 def _bill_pdf_files(property_id):
@@ -1636,6 +1687,19 @@ def _keep_dialogs_clear_of_sidebar():
     </script>""", height=0)
 
 
+@st.dialog("Bill PDF", width="large")
+def _bill_import_pdf_dialog(name, raw):
+    st.markdown(f"**{name}**")
+    try:
+        pages = _bill_pdf_render_pages(raw)
+    except Exception as exc:
+        pages = []
+        st.error(f"Could not display this PDF: {exc}")
+    for number, png in enumerate(pages, start=1):
+        st.image(png, caption=f"Page {number} of {len(pages)}", use_container_width=True)
+    st.download_button("Download PDF", raw, file_name=name, mime="application/pdf", key=f"bb_dl_{abs(hash(name))}")
+
+
 def _render_bill_import_page():
     root = (os.getenv("ENERGY360_BILLS_VOLUME_PATH") or "/Volumes/energy/energy/energy360data").rstrip("/")
     dir_key = "bill_import_folder"
@@ -1699,8 +1763,8 @@ def _render_bill_import_page():
         st.markdown("### Review and Save")
         st.caption("Each PDF is filed under the property, utility account, meter and commodity it matched. "
                    "Check the rows marked Check, correct anything that is wrong, then save. The original files stay in your folder.")
-        head = st.columns([0.45, 2.1, 2.1, 2.1, 2.1, 1.6, 1.4])
-        for col, title in zip(head, ["", "File", "Property", "Utility Account", "Meter", "Bill Number", "Commodity"]):
+        head = st.columns([0.45, 2.0, 2.0, 2.0, 2.0, 1.5, 1.3, 0.8])
+        for col, title in zip(head, ["", "File", "Property", "Utility Account", "Meter", "Bill Number", "Commodity", "PDF"]):
             col.markdown(f"**{title}**")
 
         chosen = []
@@ -1712,7 +1776,7 @@ def _render_bill_import_page():
             if item.get("already"):
                 reasons.append("Already imported earlier")
             ready = bool(m["property_id"] and m["account_id"] and not reasons)
-            cols = st.columns([0.45, 2.1, 2.1, 2.1, 2.1, 1.6, 1.4])
+            cols = st.columns([0.45, 2.0, 2.0, 2.0, 2.0, 1.5, 1.3, 0.8])
             include = cols[0].checkbox("Include", value=ready, key=f"bb_inc_{iid}", label_visibility="collapsed")
             cols[1].markdown(item["name"])
             cols[1].caption(("Matched: " + m["how"]) if ready else "Check: " + "; ".join(reasons))
@@ -1743,6 +1807,8 @@ def _render_bill_import_page():
             if aid and aid in acct_labels:
                 commodity = acct_labels[aid].split(" · ", 1)[-1]
             cols[6].markdown(commodity or "—")
+            if cols[7].button("View", key=f"bb_view_{iid}", help="Open this PDF"):
+                _bill_import_pdf_dialog(item["name"], item["raw"])
             if include:
                 chosen.append({**item, "selection": {"property_id": pid, "account_id": aid, "meter_id": mid, "bill_number": bill_no}})
 
