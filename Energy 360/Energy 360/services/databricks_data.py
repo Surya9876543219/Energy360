@@ -478,6 +478,28 @@ class EnergyData:
             ORDER BY p.property_name,c.commodity_name,a.account_number
         """)
 
+    def property_bill_match_data(self):
+        """Every account/meter combination with its ids, used to file uploaded bill PDFs automatically."""
+        q=self.qschema
+        return self.query(f"""
+            SELECT a.property_id,p.property_name,p.property_code,p.address_line_1,
+                   a.utility_account_id,a.account_number,a.utility_vendor_id AS vendor_id,v.vendor_name,
+                   a.commodity_id,c.commodity_name,m.meter_id,m.meter_number
+            FROM {q}.dim_utility_account a
+            JOIN {q}.dim_property p ON a.property_id=p.property_id
+            LEFT JOIN {q}.dim_vendor v ON a.utility_vendor_id=v.vendor_id
+            LEFT JOIN {q}.dim_commodity c ON a.commodity_id=c.commodity_id
+            LEFT JOIN {q}.dim_meter m ON m.utility_account_id=a.utility_account_id
+            UNION ALL
+            SELECT m.property_id,p.property_name,p.property_code,p.address_line_1,
+                   CAST(NULL AS STRING),CAST(NULL AS STRING),CAST(NULL AS STRING),CAST(NULL AS STRING),
+                   m.commodity_id,c.commodity_name,m.meter_id,m.meter_number
+            FROM {q}.dim_meter m
+            JOIN {q}.dim_property p ON m.property_id=p.property_id
+            LEFT JOIN {q}.dim_commodity c ON m.commodity_id=c.commodity_id
+            WHERE m.utility_account_id IS NULL
+        """)
+
     def property_budget_portfolio_data(self):
         q=self.qschema
         return self.query(f"""

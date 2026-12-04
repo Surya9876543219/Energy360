@@ -1389,6 +1389,205 @@ def _find_existing_bill_pdf(property_id, pdf_bytes):
     return ""
 
 
+@st.cache_data(ttl=900, show_spinner=False)
+def get_bill_match_catalog():
+    return data_client().property_bill_match_data()
+
+
+def _bulk_iso_date(value):
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        return pd.to_datetime(text, errors="raise").strftime("%Y-%m-%d")
+    except Exception:
+        return None
+
+
+def _bulk_number(value):
+    text = str(value or "").replace(",", "").replace("$", "").strip()
+    return text or None
+
+
+def _bulk_read_pdfs(uploads):
+    """Read each uploaded PDF and work out which property, account, meter and commodity it belongs to."""
+    from services.bill_matching import match_bill
+    from pypdf import PdfReader
+    catalog = get_bill_match_catalog()
+    properties = get_property_list()
+    batch = st.session_state.setdefault("bulk_bill_batch", [])
+    known = {item["hash"] for item in batch}
+    problems = []
+    for upload in uploads:
+        try:
+            raw = upload.getvalue()
+            if not raw.startswith(b"%PDF"):
+                raise ValueError("Not a valid PDF file.")
+            digest = hashlib.sha256(raw).hexdigest()
+            if digest in known:
+                continue
+            text = " ".join((page.extract_text() or "") for page in PdfReader(io.BytesIO(raw)).pages)
+            if not text.strip():
+                raise ValueError("No selectable text found. This looks like a scanned PDF, so it cannot be matched automatically.")
+            fields = _bill_pdf_extract(raw)
+            match = match_bill(upload.name, text, fields, catalog, properties)
+            batch.append({"id": uuid.uuid4().hex[:10], "name": upload.name, "raw": raw, "hash": digest,
+                          "fields": fields, "match": match, "error": ""})
+            known.add(digest)
+        except Exception as exc:
+            problems.append(f"{upload.name}: {exc}")
+    return problems
+
+
+def _bulk_save_bills(items, catalog):
+    """File each selected PDF under its property, then load the bill and its meter line. Returns a result row per file."""
+    results, seen = [], set()
+    bill_columns = {c["name"] for c in get_crud_columns("bills")}
+    source_column = next((n for n in ("source_document_uri", "source_file_path", "source_document_path", "source_document",
+                                      "document_path", "pdf_file_path") if n in bill_columns), None)
+    line_columns = {c["name"] for c in get_crud_columns("bill_lines")}
+    client = None
+    for item in items:
+        sel = item["selection"]
+        label = item["name"]
+        try:
+            if not (sel["property_id"] and sel["account_id"] and sel["bill_number"]):
+                raise ValueError("Property, utility account and bill number are required.")
+            account = catalog[catalog["utility_account_id"].astype(str) == sel["account_id"]]
+            if account.empty or not str(account.iloc[0]["vendor_id"] or "").strip() or str(account.iloc[0]["vendor_id"]) == "nan":
+                raise ValueError("The selected utility account has no linked vendor.")
+            vendor_id = str(account.iloc[0]["vendor_id"])
+            commodity_id = str(account.iloc[0]["commodity_id"]) if pd.notna(account.iloc[0]["commodity_id"]) else None
+            key = (sel["property_id"], sel["account_id"], sel["bill_number"].lower())
+            if key in seen:
+                raise ValueError("Another file in this upload has the same invoice number for this account.")
+            seen.add(key)
+            duplicate = _bill_duplicate_reason(sel["property_id"], fields={"bill_number": sel["bill_number"]},
+                                               matches={"account_id": sel["account_id"]})
+            if duplicate:
+                raise ValueError(duplicate)
+            client = client or _bill_volume_client()
+            folder = _bill_volume_folder(sel["property_id"])
+            client.files.create_directory(directory_path=folder)
+            safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", os.path.basename(item["name"]))[:150]
+            target = f"{folder}/{item['hash'][:10]}_{safe_name}"
+            client.files.upload(file_path=target, contents=io.BytesIO(item["raw"]), overwrite=True, use_parallel=False)
+            f = item["fields"]
+            values = {
+                "property_id": sel["property_id"], "bill_number": sel["bill_number"],
+                "utility_account_id": sel["account_id"], "vendor_id": vendor_id,
+                "invoice_date": _bulk_iso_date(f.get("invoice_date")), "due_date": _bulk_iso_date(f.get("due_date")),
+                "bill_period_start": _bulk_iso_date(f.get("bill_period_start")),
+                "bill_period_end": _bulk_iso_date(f.get("bill_period_end")),
+                "total_usage_quantity": _bulk_number(f.get("total_usage_quantity")),
+                "usage_unit": (f.get("usage_unit") or None), "subtotal_amount": _bulk_number(f.get("subtotal_amount")),
+                "tax_amount": _bulk_number(f.get("tax_amount")), "total_amount": _bulk_number(f.get("total_amount")),
+                "currency_code": f.get("currency_code") or "USD", "bill_status": "Received", "payment_status": "Unpaid",
+            }
+            if source_column:
+                values[source_column] = target
+            bill_id = save_crud_record("bills", values)
+            if sel["meter_id"] and values["total_usage_quantity"]:
+                line = {"energy_bill_id": bill_id, "property_id": sel["property_id"], "meter_id": sel["meter_id"],
+                        "commodity_id": commodity_id, "usage_quantity": values["total_usage_quantity"],
+                        "usage_unit": values["usage_unit"], "line_amount": values["total_amount"],
+                        "total_amount": values["total_amount"], "description": f"Imported from {item['name']}"}
+                line = {k: v for k, v in line.items() if k in line_columns}
+                if "energy_bill_id" in line and "meter_id" in line:
+                    save_crud_record("bill_lines", line)
+            results.append({"id": item["id"], "File": label, "Result": "Saved", "Detail": ""})
+        except Exception as exc:
+            results.append({"id": item["id"], "File": label, "Result": "Not saved", "Detail": str(exc)})
+    return results
+
+
+def _render_bulk_bill_upload():
+    st.markdown("#### Bulk Upload Bills (All Properties)")
+    with st.expander("＋ Upload PDFs for several properties at once", expanded=True):
+        try:
+            catalog = get_bill_match_catalog()
+            properties = get_property_list()
+        except Exception as exc:
+            st.error(f"Could not load properties and accounts: {exc}")
+            return
+        uploads = st.file_uploader("Choose PDF bills", type=["pdf"], accept_multiple_files=True, key="bulk_bill_upload")
+        if st.button("Read and Match PDFs", type="primary", key="bulk_bill_read", disabled=not uploads):
+            with st.spinner("Reading PDFs..."):
+                for message in _bulk_read_pdfs(uploads):
+                    st.error(message)
+
+        batch = st.session_state.get("bulk_bill_batch", [])
+        if st.session_state.get("bulk_bill_results"):
+            st.dataframe(pd.DataFrame(st.session_state["bulk_bill_results"]).drop(columns=["id"]),
+                         hide_index=True, use_container_width=True)
+        if not batch:
+            return
+
+        prop_names = {str(r.property_id): str(r.property_name) for r in properties.itertuples()}
+        prop_ids = [""] + list(prop_names)
+        st.caption("Each PDF is placed under the property, utility account, meter and commodity it matched. "
+                   "Check the rows marked Check, correct anything that is wrong, then save.")
+        head = st.columns([0.45, 2.1, 2.1, 2.1, 2.1, 1.6, 1.4])
+        for col, title in zip(head, ["", "File", "Property", "Utility Account", "Meter", "Bill Number", "Commodity"]):
+            col.markdown(f"**{title}**")
+
+        chosen = []
+        for item in batch:
+            m, f, iid = item["match"], item["fields"], item["id"]
+            reasons = list(m["issues"])
+            if not f.get("bill_number"):
+                reasons.append("Bill number not found, type it in")
+            ready = bool(m["property_id"] and m["account_id"] and not reasons)
+            cols = st.columns([0.45, 2.1, 2.1, 2.1, 2.1, 1.6, 1.4])
+            include = cols[0].checkbox("Include", value=ready, key=f"bb_inc_{iid}", label_visibility="collapsed")
+            cols[1].markdown(item["name"])
+            cols[1].caption(("Matched: " + m["how"]) if ready else "Check: " + "; ".join(reasons))
+            pid = cols[2].selectbox("Property", prop_ids, key=f"bb_prop_{iid}", label_visibility="collapsed",
+                                    index=prop_ids.index(m["property_id"]) if m["property_id"] in prop_ids else 0,
+                                    format_func=lambda x: prop_names.get(x, "Select property"))
+            at_prop = catalog[catalog["property_id"].astype(str) == pid] if pid else catalog.iloc[0:0]
+            accts = at_prop[at_prop["utility_account_id"].notna()].drop_duplicates("utility_account_id")
+            acct_labels = {str(r.utility_account_id): f"{r.account_number} · {r.commodity_name}" for r in accts.itertuples()}
+            acct_ids = [""] + list(acct_labels)
+            default_acct = m["account_id"] if pid == m["property_id"] else ""
+            aid = cols[3].selectbox("Account", acct_ids, key=f"bb_acct_{iid}_{pid}", label_visibility="collapsed",
+                                    index=acct_ids.index(default_acct) if default_acct in acct_ids else 0,
+                                    format_func=lambda x: acct_labels.get(x, "Select account"))
+            meters = at_prop[at_prop["meter_id"].notna()]
+            if aid:
+                meters = meters[meters["utility_account_id"].astype(str) == aid]
+            meters = meters.drop_duplicates("meter_id")
+            meter_labels = {str(r.meter_id): str(r.meter_number) for r in meters.itertuples()}
+            meter_ids = [""] + list(meter_labels)
+            default_meter = m["meter_id"] if (pid == m["property_id"] and m["meter_id"] in meter_labels) else ""
+            mid = cols[4].selectbox("Meter", meter_ids, key=f"bb_meter_{iid}_{pid}_{aid}", label_visibility="collapsed",
+                                    index=meter_ids.index(default_meter) if default_meter in meter_ids else 0,
+                                    format_func=lambda x: meter_labels.get(x, "No meter"))
+            bill_no = cols[5].text_input("Bill number", value=str(f.get("bill_number") or ""), key=f"bb_bill_{iid}",
+                                         label_visibility="collapsed").strip()
+            commodity = ""
+            if aid and aid in acct_labels:
+                commodity = acct_labels[aid].split(" · ", 1)[-1]
+            cols[6].markdown(commodity or "—")
+            if include:
+                chosen.append({**item, "selection": {"property_id": pid, "account_id": aid, "meter_id": mid, "bill_number": bill_no}})
+
+        left, right = st.columns([1.6, 1])
+        if left.button(f"Save {len(chosen)} Selected Bills", type="primary", key="bulk_bill_save", disabled=not chosen):
+            with st.spinner("Saving PDFs and loading bills..."):
+                results = _bulk_save_bills(chosen, catalog)
+            saved = {r["id"] for r in results if r["Result"] == "Saved"}
+            st.session_state["bulk_bill_batch"] = [i for i in batch if i["id"] not in saved]
+            st.session_state["bulk_bill_results"] = results
+            clear_property_crud_cache()
+            get_property_bills.clear()
+            st.rerun()
+        if right.button("Clear List", key="bulk_bill_clear"):
+            st.session_state["bulk_bill_batch"] = []
+            st.session_state["bulk_bill_results"] = []
+            st.rerun()
+
+
 def _render_bill_pdf_manager(property_id):
     st.markdown("#### Bill PDF Documents")
     st.caption("Upload PDFs, automatically match utility accounts, vendors and meters, review extracted values, and load confirmed bills.")
@@ -4628,6 +4827,8 @@ def render_property_energy_management():
     elif active_section == "Property Contracts":
         render_crud_entity("property_contracts", "Property Contracts", selected_id)
     elif active_section == "Bills":
+        _render_bulk_bill_upload()
+        st.divider()
         _render_bill_pdf_manager(selected_id)
         st.divider()
         render_crud_entity("bills", "Utility Bills", selected_id)
