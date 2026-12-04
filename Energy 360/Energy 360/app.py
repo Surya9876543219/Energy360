@@ -1442,7 +1442,28 @@ def _bulk_read_pdfs(uploads, imported=frozenset(), progress=None):
     return problems
 
 
-def _bulk_save_bills(items, catalog):
+class _DuplicateSkipped(Exception):
+    pass
+
+
+def _find_existing_bill(property_id, account_id, bill_number):
+    """The bill already loaded for this property, account and invoice number, if any."""
+    table, key = data_client().crud_table("bills")
+    def lit(v):
+        return "'" + str(v).replace("'", "''") + "'"
+    df = data_client().query(f"""
+        SELECT * FROM {data_client().qschema}.{table}
+        WHERE property_id={lit(property_id)} AND utility_account_id={lit(account_id)}
+          AND lower(trim(bill_number))=lower(trim({lit(bill_number)})) LIMIT 1""")
+    if df.empty:
+        return None
+    row = df.iloc[0]
+    return {"id": str(row[key]), "bill_number": str(row.get("bill_number", "")),
+            "invoice_date": "" if pd.isna(row.get("invoice_date")) else str(row.get("invoice_date"))[:10],
+            "total_amount": "" if pd.isna(row.get("total_amount")) else str(row.get("total_amount"))}
+
+
+def _bulk_save_bills(items, catalog, overwrite_ids=frozenset()):
     """File each selected PDF under its property, then load the bill and its meter line. Returns a result row per file."""
     results, seen = [], set()
     bill_columns = {c["name"] for c in get_crud_columns("bills")}
@@ -1465,10 +1486,9 @@ def _bulk_save_bills(items, catalog):
             if key in seen:
                 raise ValueError("Another file in this upload has the same invoice number for this account.")
             seen.add(key)
-            duplicate = _bill_duplicate_reason(sel["property_id"], fields={"bill_number": sel["bill_number"]},
-                                               matches={"account_id": sel["account_id"]})
-            if duplicate:
-                raise ValueError(duplicate)
+            existing = _find_existing_bill(sel["property_id"], sel["account_id"], sel["bill_number"])
+            if existing and item["id"] not in overwrite_ids:
+                raise _DuplicateSkipped("Invoice already loaded, left unchanged.")
             client = client or _bill_volume_client()
             folder = _bill_volume_folder(sel["property_id"])
             client.files.create_directory(directory_path=folder)
@@ -1489,7 +1509,11 @@ def _bulk_save_bills(items, catalog):
             }
             if source_column:
                 values[source_column] = target
-            bill_id = save_crud_record("bills", values)
+            if existing:
+                bill_id = existing["id"]
+                save_crud_record("bills", values, record_id=bill_id)
+            else:
+                bill_id = save_crud_record("bills", values)
             if sel["meter_id"] and values["total_usage_quantity"]:
                 line = {"energy_bill_id": bill_id, "property_id": sel["property_id"], "meter_id": sel["meter_id"],
                         "commodity_id": commodity_id, "usage_quantity": values["total_usage_quantity"],
@@ -1497,8 +1521,19 @@ def _bulk_save_bills(items, catalog):
                         "total_amount": values["total_amount"], "description": f"Imported from {item['name']}"}
                 line = {k: v for k, v in line.items() if k in line_columns}
                 if "energy_bill_id" in line and "meter_id" in line:
-                    save_crud_record("bill_lines", line)
-            results.append({"id": item["id"], "File": label, "Result": "Saved", "Detail": ""})
+                    line_id = None
+                    if existing:
+                        line_table, line_key = data_client().crud_table("bill_lines")
+                        old_line = data_client().query(
+                            f"SELECT {line_key} AS k FROM {data_client().qschema}.{line_table} "
+                            f"WHERE energy_bill_id='{str(bill_id).replace(chr(39), chr(39)*2)}' "
+                            f"AND meter_id='{sel['meter_id'].replace(chr(39), chr(39)*2)}' LIMIT 1")
+                        if not old_line.empty:
+                            line_id = str(old_line.iloc[0]["k"])
+                    save_crud_record("bill_lines", line, record_id=line_id) if line_id else save_crud_record("bill_lines", line)
+            results.append({"id": item["id"], "File": label, "Result": "Overwritten" if existing else "Saved", "Detail": ""})
+        except _DuplicateSkipped as exc:
+            results.append({"id": item["id"], "File": label, "Result": "Skipped", "Detail": str(exc)})
         except Exception as exc:
             results.append({"id": item["id"], "File": label, "Result": "Not saved", "Detail": str(exc)})
     return results
@@ -1550,6 +1585,41 @@ def _imported_bill_hashes():
         if m:
             found.add(m.group(1))
     return found
+
+
+def _run_bulk_save(chosen, catalog, overwrite_ids):
+    with st.spinner("Saving PDFs and loading bills..."):
+        results = _bulk_save_bills(chosen, catalog, overwrite_ids)
+    done = {r["id"] for r in results if r["Result"] in ("Saved", "Overwritten")}
+    st.session_state["bulk_bill_batch"] = [i for i in st.session_state.get("bulk_bill_batch", []) if i["id"] not in done]
+    st.session_state["bulk_bill_results"] = results
+    clear_property_crud_cache()
+    get_property_bills.clear()
+    st.rerun()
+
+
+@st.dialog("Duplicate bills found", width="large")
+def _duplicate_bills_dialog(chosen, duplicates, catalog, prop_names):
+    st.write(f"{len(duplicates)} of the {len(chosen)} selected bills already exist for the same property, "
+             "utility account and invoice number. Choose which ones to overwrite with the new PDF and values.")
+    picks = {}
+    for item in chosen:
+        found = duplicates.get(item["id"])
+        if not found:
+            continue
+        sel = item["selection"]
+        detail = f"{prop_names.get(sel['property_id'], sel['property_id'])} · invoice {sel['bill_number']}"
+        old = " · ".join(x for x in (f"dated {found['invoice_date']}" if found["invoice_date"] else "",
+                                     f"amount {found['total_amount']}" if found["total_amount"] else "") if x)
+        picks[item["id"]] = st.checkbox(f"Overwrite {item['name']}", value=False, key=f"bb_dup_{item['id']}")
+        st.caption(f"{detail}" + (f" (existing bill: {old})" if old else ""))
+    c1, c2, c3 = st.columns(3)
+    if c1.button("Overwrite all duplicates", type="primary", key="bb_dup_all", use_container_width=True):
+        _run_bulk_save(chosen, catalog, frozenset(duplicates))
+    if c2.button("Overwrite selected only", key="bb_dup_sel", use_container_width=True):
+        _run_bulk_save(chosen, catalog, frozenset(i for i, v in picks.items() if v))
+    if c3.button("Skip all duplicates", key="bb_dup_skip", use_container_width=True):
+        _run_bulk_save(chosen, catalog, frozenset())
 
 
 def _render_bill_import_page():
@@ -1663,14 +1733,21 @@ def _render_bill_import_page():
 
         left, right = st.columns([1.6, 1])
         if left.button(f"Save {len(chosen)} Selected Bills", type="primary", key="bulk_bill_save", disabled=not chosen):
-            with st.spinner("Saving PDFs and loading bills..."):
-                results = _bulk_save_bills(chosen, catalog)
-            saved = {r["id"] for r in results if r["Result"] == "Saved"}
-            st.session_state["bulk_bill_batch"] = [i for i in batch if i["id"] not in saved]
-            st.session_state["bulk_bill_results"] = results
-            clear_property_crud_cache()
-            get_property_bills.clear()
-            st.rerun()
+            duplicates = {}
+            try:
+                for item in chosen:
+                    sel = item["selection"]
+                    if sel["property_id"] and sel["account_id"] and sel["bill_number"]:
+                        found = _find_existing_bill(sel["property_id"], sel["account_id"], sel["bill_number"])
+                        if found:
+                            duplicates[item["id"]] = found
+            except Exception as exc:
+                st.error(f"Could not check for duplicate bills, nothing was saved: {exc}")
+                chosen = []
+            if duplicates:
+                _duplicate_bills_dialog(chosen, duplicates, catalog, prop_names)
+            elif chosen:
+                _run_bulk_save(chosen, catalog, frozenset())
         if right.button("Clear List", key="bulk_bill_clear"):
             st.session_state["bulk_bill_batch"] = []
             st.session_state["bulk_bill_results"] = []
