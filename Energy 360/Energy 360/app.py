@@ -5621,18 +5621,71 @@ def _ask_energy360_ai(page, question, history, start_d=None, end_d=None, state="
     return {"answer": str(result.get("answer", "I couldn't answer from the available records.")), "route_to": route}
 
 
+def _genie_space_id():
+    return (os.getenv("ENERGY360_GENIE_SPACE_ID") or "").strip()
+
+
+def _ask_energy360_genie(question):
+    """Ask the Databricks Genie space. Follow-up questions continue the same Genie conversation."""
+    from databricks.sdk import WorkspaceClient
+    space_id = _genie_space_id()
+    w = WorkspaceClient()
+    conversation_id = st.session_state.get("energy360_genie_conversation")
+    if conversation_id:
+        msg = w.genie.create_message_and_wait(space_id=space_id, conversation_id=conversation_id, content=question[:4000])
+    else:
+        msg = w.genie.start_conversation_and_wait(space_id=space_id, content=question[:4000])
+        conversation_id = msg.conversation_id
+        st.session_state["energy360_genie_conversation"] = conversation_id
+    message_id = getattr(msg, "message_id", None) or getattr(msg, "id", None)
+    texts, sql, table = [], "", None
+    for att in (getattr(msg, "attachments", None) or []):
+        if getattr(att, "text", None) and getattr(att.text, "content", None):
+            texts.append(att.text.content)
+        query = getattr(att, "query", None)
+        if query is not None:
+            if getattr(query, "description", None):
+                texts.append(query.description)
+            sql = getattr(query, "query", "") or ""
+            try:
+                res = w.genie.get_message_attachment_query_result(
+                    space_id=space_id, conversation_id=conversation_id, message_id=message_id,
+                    attachment_id=att.attachment_id)
+                statement = res.statement_response
+                cols = [c.name for c in statement.manifest.schema.columns]
+                rows = (statement.result.data_array or [])[:50] if statement.result else []
+                table = pd.DataFrame(rows, columns=cols)
+            except Exception:
+                table = None
+    if not texts and table is None:
+        texts.append("Genie could not answer that from the data in its space. Try rephrasing the question.")
+    return {"answer": "\n\n".join(dict.fromkeys(texts)), "sql": sql, "table": table, "route_to": None}
+
+
 def render_energy360_ai_assistant(page, start_d=None, end_d=None, state="All US"):
     """Render the same floating AI assistant on every app page."""
     if "energy360_ai_messages" not in st.session_state:
         st.session_state["energy360_ai_messages"] = []
+    use_genie = bool(_genie_space_id())
     with st.container(key="energy360_ai_launcher"):
-        with st.popover("AI Assistant", icon=":material/smart_toy:", help="Ask questions about Energy 360"):
-            st.markdown("#### Energy 360 AI Assistant")
+        with st.popover("Ask Genie" if use_genie else "AI Assistant", icon=":material/smart_toy:", help="Ask questions about Energy 360"):
+            st.markdown("#### Ask Genie" if use_genie else "#### Energy 360 AI Assistant")
+            if use_genie:
+                st.caption("Answers come from your Energy 360 data, using Databricks Genie.")
+                if st.button("New conversation", key="energy360_genie_reset"):
+                    st.session_state["energy360_ai_messages"] = []
+                    st.session_state.pop("energy360_genie_conversation", None)
+                    st.rerun()
             st.caption(f"Currently viewing: {page}")
             visible_messages = st.session_state["energy360_ai_messages"][-12:]
             for idx, item in enumerate(visible_messages):
                 with st.chat_message(item.get("role", "assistant")):
                     st.markdown(item.get("content", ""))
+                    if item.get("table") is not None and len(item["table"]):
+                        st.dataframe(item["table"], use_container_width=True, hide_index=True)
+                    if item.get("sql"):
+                        with st.expander("SQL used"):
+                            st.code(item["sql"], language="sql")
                     if item.get("role") == "assistant" and item.get("route_to") and item.get("route_to") != page:
                         target = item["route_to"]
                         st.button(
@@ -5649,9 +5702,14 @@ def render_energy360_ai_assistant(page, start_d=None, end_d=None, state="All US"
                 history = st.session_state["energy360_ai_messages"][-8:]
                 st.session_state["energy360_ai_messages"].append({"role": "user", "content": question.strip()})
                 try:
-                    result = _ask_energy360_ai(page, question.strip(), history, start_d, end_d, state)
+                    if use_genie:
+                        with st.spinner("Genie is working on it..."):
+                            result = _ask_energy360_genie(question.strip())
+                    else:
+                        result = _ask_energy360_ai(page, question.strip(), history, start_d, end_d, state)
                     st.session_state["energy360_ai_messages"].append({
-                        "role": "assistant", "content": result["answer"], "route_to": result["route_to"]
+                        "role": "assistant", "content": result["answer"], "route_to": result["route_to"],
+                        "sql": result.get("sql", ""), "table": result.get("table")
                     })
                     if result["route_to"] and result["route_to"] != page:
                         st.session_state["active_energy_page"] = result["route_to"]
