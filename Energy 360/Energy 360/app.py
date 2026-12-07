@@ -1772,8 +1772,6 @@ def _render_bill_import_page():
         prop_names = {str(r.property_id): str(r.property_name) for r in properties.itertuples()}
         prop_ids = [""] + list(prop_names)
         st.markdown("### Review and Save")
-        st.caption("Each PDF is filed under the property, utility account, meter and commodity it matched. "
-                   "Check the rows marked Check, correct anything that is wrong, then save. The original files stay in your folder.")
         head = st.columns([0.45, 2.0, 2.0, 2.0, 2.0, 1.5, 1.3, 0.8])
         for col, title in zip(head, ["", "File", "Property", "Utility Account", "Meter", "Bill Number", "Commodity", "PDF"]):
             col.markdown(f"**{title}**")
@@ -1989,7 +1987,6 @@ def _upload_duplicates_dialog(property_id, dups, pending_key):
 def _render_bill_pdf_manager(property_id):
     _keep_dialogs_clear_of_sidebar()
     st.markdown("#### Bill PDF Documents")
-    st.caption("Upload PDFs, automatically match utility accounts, vendors and meters, review extracted values, and load confirmed bills.")
     with st.expander("＋ Upload bill PDFs", expanded=True):
         uploads = st.file_uploader("Choose PDF bills", type=["pdf"], accept_multiple_files=True,
                                    key=f"bill_pdf_upload_{property_id}")
@@ -2608,7 +2605,7 @@ def render_crud_entity(entity, title, property_id):
                             st.caption(label)
                             st.write(shown)
                     if has_pdf_action:
-                        st.caption("Use the PDF action in this row to open the original document.")
+                        pass
 
             for idx, field in enumerate(_layout):
                 if field in ("record", "actions"):
@@ -3859,9 +3856,8 @@ def _filter_site_data(df, energy):
 
 
 def _sample_note(df):
-    sources = sorted({str(x) for x in df["data_source"].dropna().unique()}) if "data_source" in df.columns else []
-    if sources:
-        st.caption("Data source: " + ", ".join(sources))
+    """Kept as a no-op so the sample-data note can be switched back on in one place."""
+    return None
 
 
 def _render_onsite_generation(energy):
@@ -4072,8 +4068,6 @@ def _render_weather_section(energy, frame, label):
         fig.add_scatter(x=xs, y=intercept + slope * xs, mode="lines", name="Trend", line=dict(color="#D69B25", dash="dash"))
         fig.update_layout(xaxis_title="Heating + cooling degree days in the month", yaxis_title="Usage", showlegend=False)
         st.plotly_chart(format_plotly_numbers(fig), use_container_width=True, key="wx_scatter")
-        st.caption(f"Weather explains about {r2 * 100:,.0f}% of the month-to-month change in usage for the selected filters. "
-                   "A high figure means usage mostly follows the weather; a low figure means other things drive it.")
     _sample_note(weather)
 
 
@@ -4537,8 +4531,6 @@ def render_benchmarking():
     if "Cost change vs last year" in table.columns:
         show.insert(5, "Cost change vs last year")
     st.markdown("**How each property compares**")
-    st.caption("Figures are annualised so properties with a different number of months of data compare fairly. "
-               "The vs-median and last-year columns are percentages. Last-year change compares the same calendar months.")
     show_df(table[show].sort_values("Cost per sq ft ($)", ascending=False), "Benchmarking table")
 
 
@@ -4643,7 +4635,6 @@ def render_contract_management(property_id, meters):
 
     st.divider()
     st.markdown("**Add Contract**")
-    st.caption(f"Create a new contract and link it to this {scope.lower()}.")
     try:
         vendors, commodities = get_contract_management_options()
     except DataAccessError as exc:
@@ -5397,11 +5388,6 @@ def render_budgets_savings():
             st.info("No savings initiatives match the selected filters.")
         else:
             st.subheader("Monthly Target vs Realized Savings")
-            st.caption(
-                "Monthly trend is phased from each initiative's cumulative target and realized amounts "
-                "across its active period. It is an estimated allocation, not measured monthly savings; "
-                "use monthly measurement records when available for verified reporting."
-            )
             monthly_rows = []
             trend_today = pd.Timestamp.now().normalize()
             for _, initiative in initiatives.iterrows():
@@ -6070,12 +6056,10 @@ def render_energy360_ai_assistant(page, start_d=None, end_d=None, state="All US"
         with st.popover("Ask Genie" if use_genie else "AI Assistant", icon=":material/smart_toy:", help="Ask questions about Energy 360"):
             st.markdown("#### Ask Genie" if use_genie else "#### Energy 360 AI Assistant")
             if use_genie:
-                st.caption("Answers come from your Energy 360 data, using Databricks Genie.")
                 if st.button("New conversation", key="energy360_genie_reset"):
                     st.session_state["energy360_ai_messages"] = []
                     st.session_state.pop("energy360_genie_conversation", None)
                     st.rerun()
-            st.caption(f"Currently viewing: {page}")
             visible_messages = st.session_state["energy360_ai_messages"][-12:]
             for idx, item in enumerate(visible_messages):
                 with st.chat_message(item.get("role", "assistant")):
