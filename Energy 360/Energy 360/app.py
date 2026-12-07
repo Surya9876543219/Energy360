@@ -2732,7 +2732,8 @@ def render_crud_entity(entity, title, property_id):
 
             if str(st.session_state.get(active_delete_key, "")) == record_id:
                 with st.container(border=True):
-                    st.warning(f"Delete {noun.lower()} {record_label}? This cannot be undone.")
+                    _lines_note = " Its line items will be deleted too." if entity in ("bills", "purchase_orders", "vendor_invoices") else ""
+                    st.warning(f"Delete {noun.lower()} {record_label}? This cannot be undone.{_lines_note}")
                     confirm_col, cancel_col = st.columns(2)
                     with confirm_col:
                         if st.button("Confirm Delete", key=f"crud_confirm_delete_{entity}_{record_id}_inline", type="primary", use_container_width=True):

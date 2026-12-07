@@ -1382,9 +1382,18 @@ class EnergyData:
             self.execute(f"UPDATE {self.qschema}.{table} SET {','.join(assignments)} WHERE {key}={self._sql_string(record_id)}")
             return str(record_id)
 
+    # Line items belong to their header: deleting a bill, purchase order or vendor invoice removes its lines too.
+    CRUD_CASCADE = {
+        "fact_energy_bill": [("fact_energy_bill_line", "energy_bill_id")],
+        "fact_purchase_order": [("fact_purchase_order_line", "purchase_order_id")],
+        "fact_vendor_invoice": [("fact_vendor_invoice_line", "vendor_invoice_id")],
+    }
+
     def crud_delete(self, entity, record_id):
         table, key = self.crud_table(entity)
-        checks = self.CRUD_CHILDREN.get(table, [])
+        cascade = self.CRUD_CASCADE.get(table, [])
+        cascaded = {child for child, _ in cascade}
+        checks = [(c, fk) for c, fk in self.CRUD_CHILDREN.get(table, []) if c not in cascaded]
         for child, fk in checks:
             result = self.query(f"SELECT COUNT(*) AS n FROM {self.qschema}.{child} WHERE {fk}={self._sql_string(record_id)}")
             if not result.empty and int(result.iloc[0]["n"]) > 0:
@@ -1392,6 +1401,8 @@ class EnergyData:
                     f"Cannot delete this {table} record because {int(result.iloc[0]['n'])} related records exist in {child}. "
                     "Remove or reassign those related records first."
                 )
+        for child, fk in cascade:
+            self.execute(f"DELETE FROM {self.qschema}.{child} WHERE {fk}={self._sql_string(record_id)}")
         self.execute(f"DELETE FROM {self.qschema}.{table} WHERE {key}={self._sql_string(record_id)}")
         return True
 
