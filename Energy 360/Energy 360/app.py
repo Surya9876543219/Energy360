@@ -3404,6 +3404,9 @@ def render_dashboard(start_d, end_d, state):
             savings = savings[savings["property_id"].astype(str).isin(selected_ids)].copy()
         if contracts is not None and not contracts.empty:
             contracts = contracts[contracts["property_name"].isin([property_names.get(pid, pid) for pid in selected_ids])].copy()
+            # A contract linked to a property and to its meters appears once per link; show it once per property.
+            contracts = (contracts.sort_values("days_remaining", na_position="last")
+                         .drop_duplicates(["property_name", "contract_id"]).copy())
 
         # Energy Compliance: obligations and reports are property-specific.
         obligation_frames, report_frames = [], []
