@@ -3991,6 +3991,92 @@ def render_generation(start_d, end_d, state):
     show_df(summary.sort_values("cost_amount", ascending=False), "Supplier summary")
 
 
+@st.cache_data(ttl=900, show_spinner=False)
+def get_weather_monthly():
+    try:
+        q = data_client().qschema
+        df = data_client().query(f"""
+            SELECT w.*, p.property_name FROM {q}.fact_property_weather_monthly w
+            LEFT JOIN {q}.dim_property p ON w.property_id = p.property_id""")
+    except Exception:
+        return None
+    if df is None or df.empty:
+        return None
+    df["month"] = pd.to_datetime(df["month_start_date"])
+    for c in ["avg_temp_f", "hdd", "cdd"]:
+        df[c] = pd.to_numeric(df[c], errors="coerce")
+    return df
+
+
+def _degree_day_grid(monthly, column, scale, title, key):
+    """Year-by-month table of degree days with a coloured heat map and a yearly total."""
+    pivot = monthly.assign(year=monthly["month"].dt.year, mon=monthly["month"].dt.month).pivot_table(
+        index="year", columns="mon", values=column, aggfunc="sum").sort_index(ascending=False)
+    months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    pivot = pivot.reindex(columns=range(1, 13))
+    totals = pivot.sum(axis=1, min_count=1)
+    labels = [f"{y}  ({t:,.0f})" for y, t in zip(pivot.index, totals)]
+    fig = go.Figure(go.Heatmap(z=pivot.values, x=months, y=labels, colorscale=scale, xgap=2, ygap=2,
+                               text=[["" if pd.isna(v) else f"{v:,.0f}" for v in row] for row in pivot.values],
+                               texttemplate="%{text}", hovertemplate="%{y} %{x}: %{z:,.0f}<extra></extra>",
+                               showscale=False))
+    fig.update_layout(title=title + " (yearly total in brackets)", height=60 + 42 * len(pivot) + 40,
+                      margin=dict(l=8, r=8, t=48, b=8), yaxis=dict(autorange="reversed", type="category"))
+    st.plotly_chart(fig, use_container_width=True, key=key)
+
+
+def _render_weather_section(energy, frame, label):
+    st.markdown("### Weather: Heating and Cooling Degree Days")
+    weather = get_weather_monthly()
+    if weather is None or weather.empty:
+        st.info("No weather records are loaded. Run sql/sample_weather_degree_days.sql, or the real-weather notebook, "
+                "to fill fact_property_weather_monthly.")
+        return
+    prop = energy.attrs.get("property_filter", "All Properties")
+    if prop != "All Properties":
+        weather = weather[weather["property_name"].astype(str) == prop]
+    if weather.empty:
+        st.info("No weather records for the selected property.")
+        return
+    monthly = weather.groupby("month", as_index=False).agg(hdd=("hdd", "mean"), cdd=("cdd", "mean"), avg_temp_f=("avg_temp_f", "mean"))
+    latest_year = int(monthly["month"].dt.year.max())
+    this_year = monthly[monthly["month"].dt.year == latest_year]
+    prev_year = monthly[(monthly["month"].dt.year == latest_year - 1) & (monthly["month"].dt.month.isin(this_year["month"].dt.month))]
+    def delta(col):
+        a, b = this_year[col].sum(), prev_year[col].sum()
+        return f"{(a / b - 1) * 100:+.1f}% vs same months of {latest_year - 1}" if b > 0 else None
+    metric_row([
+        (f"Heating Degree Days {latest_year}", f"{this_year['hdd'].sum():,.0f}", delta("hdd") or "The colder it is, the higher this number"),
+        (f"Cooling Degree Days {latest_year}", f"{this_year['cdd'].sum():,.0f}", delta("cdd") or "The hotter it is, the higher this number"),
+        ("Avg Temperature", f"{this_year['avg_temp_f'].mean():,.1f} °F", f"Average for {latest_year} so far"),
+        ("Base Temperature", "65 °F", "Degree days count how far each day is from 65 °F"),
+    ])
+    long = monthly.melt("month", value_vars=["cdd", "hdd"], var_name="Measure", value_name="Degree days")
+    long["Measure"] = long["Measure"].str.upper()
+    fig = px.line(long, x="month", y="Degree days", color="Measure", title="Historical CDD and HDD (monthly)",
+                  color_discrete_map={"CDD": "#1F7FAF", "HDD": "#4FA56B"})
+    fig.update_layout(legend_title_text="", xaxis_title="")
+    st.plotly_chart(format_plotly_numbers(fig), use_container_width=True, key="wx_history")
+    _degree_day_grid(monthly, "cdd", [[0, "#E3F1F8"], [1, "#1F7FAF"]], "Cooling degree days (CDD)", "wx_cdd")
+    _degree_day_grid(monthly, "hdd", [[0, "#FDE7E9"], [1, "#D93442"]], "Heating degree days (HDD)", "wx_hdd")
+
+    use = frame.groupby("month", as_index=False)["usage_quantity"].sum()
+    joined = use.merge(monthly, on="month").dropna(subset=["usage_quantity"])
+    joined["degree_days"] = joined["hdd"] + joined["cdd"]
+    if len(joined) >= 6 and joined["degree_days"].nunique() > 1:
+        slope, intercept = np.polyfit(joined["degree_days"], joined["usage_quantity"], 1)
+        r2 = float(np.corrcoef(joined["degree_days"], joined["usage_quantity"])[0, 1] ** 2)
+        fig = px.scatter(joined, x="degree_days", y="usage_quantity", hover_data={"month": "|%b %Y"},
+                         title=f"Monthly usage ({label}) against degree days")
+        xs = np.array([joined["degree_days"].min(), joined["degree_days"].max()])
+        fig.add_scatter(x=xs, y=intercept + slope * xs, mode="lines", name="Trend", line=dict(color="#D69B25", dash="dash"))
+        fig.update_layout(xaxis_title="Heating + cooling degree days in the month", yaxis_title="Usage", showlegend=False)
+        st.plotly_chart(format_plotly_numbers(fig), use_container_width=True, key="wx_scatter")
+        st.caption(f"Weather explains about {r2 * 100:,.0f}% of the month-to-month change in usage for the selected filters. "
+                   "A high figure means usage mostly follows the weather; a low figure means other things drive it.")
+    _sample_note(weather)
+
+
 def render_consumption(start_d, end_d, state):
     page_heading("Energy Consumption", "Usage by property, commodity and month.")
     energy = _portfolio_energy("cons", commodity=True)
@@ -4022,6 +4108,7 @@ def render_consumption(start_d, end_d, state):
                       title=f"Monthly usage: {label}")
         plotly_drilldown(fig, detail, "cons_month_detail", "usage by month", "drill_month")
     show_df(detail.drop(columns=["drill_month"]), "Consumption detail")
+    _render_weather_section(energy, frame, label)
 
 
 def render_grid(start_d, end_d, state):
