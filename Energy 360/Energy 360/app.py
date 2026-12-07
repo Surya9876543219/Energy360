@@ -2197,8 +2197,8 @@ def get_crud_choices(entity, column, property_id):
 def save_crud_record(entity, values, record_id=None):
     return data_client().crud_save(entity, values, record_id)
 
-def delete_crud_record(entity, record_id):
-    return data_client().crud_delete(entity, record_id)
+def delete_crud_record(entity, record_id, cascade=False):
+    return data_client().crud_delete(entity, record_id, cascade=cascade)
 
 def clear_property_crud_cache():
     get_crud_rows.clear()
@@ -2734,11 +2734,17 @@ def render_crud_entity(entity, title, property_id):
                 with st.container(border=True):
                     _lines_note = " Its line items will be deleted too." if entity in ("bills", "purchase_orders", "vendor_invoices") else ""
                     st.warning(f"Delete {noun.lower()} {record_label}? This cannot be undone.{_lines_note}")
+                    _table_name = data_client().crud_table(entity)[0]
+                    _has_related = bool(data_client().CRUD_CHILDREN.get(_table_name))
+                    _cascade = False
+                    if _has_related:
+                        _cascade = st.checkbox("Also delete all related records (meters, readings, bills and so on that depend on it)",
+                                               key=f"crud_cascade_{entity}_{record_id}")
                     confirm_col, cancel_col = st.columns(2)
                     with confirm_col:
                         if st.button("Confirm Delete", key=f"crud_confirm_delete_{entity}_{record_id}_inline", type="primary", use_container_width=True):
                             try:
-                                delete_crud_record(entity, record_id)
+                                delete_crud_record(entity, record_id, cascade=_cascade)
                                 st.session_state.pop(active_delete_key, None)
                                 clear_property_crud_cache()
                                 st.success(f"{noun} deleted.")

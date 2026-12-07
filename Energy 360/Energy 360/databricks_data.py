@@ -1389,19 +1389,50 @@ class EnergyData:
         "fact_vendor_invoice": [("fact_vendor_invoice_line", "vendor_invoice_id")],
     }
 
-    def crud_delete(self, entity, record_id):
+    def _table_keys(self):
+        keys = {t: k for t, k in self.CRUD_TABLES.values()}
+        keys.setdefault("dim_property", "property_id")
+        keys.setdefault("dim_contract", "contract_id")
+        return keys
+
+    def _delete_with_related(self, table, ids, seen=None, depth=0):
+        """Delete rows of `table` for the given ids, plus every record that depends on them."""
+        if not ids:
+            return
+        seen = set(seen or ())
+        if depth > 6 or (table, tuple(sorted(ids))) in seen:
+            return
+        keys = self._table_keys()
+        in_list = ",".join(self._sql_string(i) for i in ids)
+        for child, fk in self.CRUD_CHILDREN.get(table, []):
+            if child == table:
+                # parent/child inside the same table: detach the children instead of deleting them
+                self.execute(f"UPDATE {self.qschema}.{child} SET {fk}=NULL WHERE {fk} IN ({in_list})")
+                continue
+            child_key = keys.get(child)
+            if child_key and self.CRUD_CHILDREN.get(child):
+                found = self.query(f"SELECT {child_key} AS k FROM {self.qschema}.{child} WHERE {fk} IN ({in_list})")
+                child_ids = [str(v) for v in found["k"].dropna().tolist()] if not found.empty else []
+                self._delete_with_related(child, child_ids, seen | {(table, tuple(sorted(ids)))}, depth + 1)
+            self.execute(f"DELETE FROM {self.qschema}.{child} WHERE {fk} IN ({in_list})")
+        self.execute(f"DELETE FROM {self.qschema}.{table} WHERE {keys[table]} IN ({in_list})")
+
+    def crud_delete(self, entity, record_id, cascade=False):
         table, key = self.crud_table(entity)
-        cascade = self.CRUD_CASCADE.get(table, [])
-        cascaded = {child for child, _ in cascade}
+        if cascade:
+            self._delete_with_related(table, [str(record_id)])
+            return True
+        cascade_children = self.CRUD_CASCADE.get(table, [])
+        cascaded = {child for child, _ in cascade_children}
         checks = [(c, fk) for c, fk in self.CRUD_CHILDREN.get(table, []) if c not in cascaded]
         for child, fk in checks:
             result = self.query(f"SELECT COUNT(*) AS n FROM {self.qschema}.{child} WHERE {fk}={self._sql_string(record_id)}")
             if not result.empty and int(result.iloc[0]["n"]) > 0:
                 raise DataAccessError(
                     f"Cannot delete this {table} record because {int(result.iloc[0]['n'])} related records exist in {child}. "
-                    "Remove or reassign those related records first."
+                    "Tick \"Also delete all related records\" to remove them together."
                 )
-        for child, fk in cascade:
+        for child, fk in cascade_children:
             self.execute(f"DELETE FROM {self.qschema}.{child} WHERE {fk}={self._sql_string(record_id)}")
         self.execute(f"DELETE FROM {self.qschema}.{table} WHERE {key}={self._sql_string(record_id)}")
         return True
