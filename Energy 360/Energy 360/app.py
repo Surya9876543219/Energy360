@@ -404,14 +404,19 @@ div[class*="st-key-energy360_ai_launcher"] {
     position: fixed !important; right: 24px !important; bottom: 22px !important;
     width: auto !important; z-index: 1000500 !important; margin: 0 !important; padding: 0 !important;
 }
-div[class*="st-key-energy360_ai_launcher"] [data-testid="stPopover"] > button,
-div[class*="st-key-energy360_ai_launcher"] button {
-    background: linear-gradient(135deg,#08AFC2,#087EA5) !important;
-    color: #FFFFFF !important; border: 1px solid rgba(255,255,255,.65) !important;
-    border-radius: 999px !important; min-height: 48px !important;
-    padding: .55rem 1rem !important; box-shadow: 0 6px 22px rgba(5,43,70,.28) !important;
-    font-weight: 750 !important;
+div[class*="st-key-energy360_ai_launcher"] [data-testid="stPopover"] > button {
+    background: #FFFFFF !important; color: #087EA5 !important;
+    border: 1.5px solid #08AFC2 !important; border-radius: 999px !important;
+    min-height: 46px !important; padding: .45rem 1.1rem !important;
+    box-shadow: 0 6px 20px rgba(5,43,70,.20) !important; font-weight: 750 !important;
 }
+div[class*="st-key-energy360_ai_launcher"] [data-testid="stPopover"] > button:hover {
+    background: #E9F8FB !important; border-color: #087EA5 !important;
+}
+/* The text box already submits with Enter; hide the hint that overlapped the placeholder. */
+div[class*="st-key-energy360_ai_launcher"] [data-testid="InputInstructions"],
+div[data-testid="stPopoverBody"] [data-testid="InputInstructions"] { display: none !important; }
+div[data-testid="stPopoverBody"] [data-testid="stTextInput"] input { padding-right: .75rem !important; }
 
 @media(max-width:1050px){.metric-value{font-size:1.08rem}.hero-title{font-size:1.6rem}.hero-banner:after{width:42%}}
 
@@ -5662,6 +5667,7 @@ def _ask_energy360_genie(question):
     return {"answer": "\n\n".join(dict.fromkeys(texts)), "sql": sql, "table": table, "route_to": None}
 
 
+@st.fragment
 def render_energy360_ai_assistant(page, start_d=None, end_d=None, state="All US"):
     """Render the same floating AI assistant on every app page."""
     if "energy360_ai_messages" not in st.session_state:
@@ -5713,11 +5719,12 @@ def render_energy360_ai_assistant(page, start_d=None, end_d=None, state="All US"
                     })
                     if result["route_to"] and result["route_to"] != page:
                         st.session_state["active_energy_page"] = result["route_to"]
+                        st.rerun()
                 except Exception as exc:
                     st.session_state["energy360_ai_messages"].append({
                         "role": "assistant", "content": "I couldn't reach the AI service. " + str(exc)
                     })
-                st.rerun()
+                st.rerun(scope="fragment")
 
 
 # ------------------------- App entry -------------------------
