@@ -2859,7 +2859,7 @@ def filters():
             "Asset Management", "Forecasting & Analytics", "Sustainability",
             "Energy Cost & Trading",
         ]),
-        ("INSIGHTS", ["Geographical Analysis", "Reports & Insights"]),
+        ("INSIGHTS", ["Benchmarking", "Geographical Analysis", "Reports & Insights"]),
         ("POWER BI", ["Power BI Report"]),
     ]
     if "active_energy_page" not in st.session_state:
@@ -2878,7 +2878,7 @@ def filters():
                 icon = {
                     "Executive Dashboard":"◉", "Energy Generation":"▥",
                     "Transmission & Distribution":"⚡", "Energy Consumption":"♧",
-                    "Property Energy Management":"⌂", "Energy Compliance":"▣", "Budgets / Savings":"▤", "Contract Portfolio":"▤", "Service Confirmations":"✔", "Bill Import":"⇪", "Power BI Report":"▦", "Asset Management":"⚙", "Forecasting & Analytics":"⌁",
+                    "Property Energy Management":"⌂", "Energy Compliance":"▣", "Budgets / Savings":"▤", "Contract Portfolio":"▤", "Service Confirmations":"✔", "Benchmarking":"≋", "Bill Import":"⇪", "Power BI Report":"▦", "Asset Management":"⚙", "Forecasting & Analytics":"⌁",
                     "Sustainability":"❧", "Energy Cost & Trading":"▤",
                     "Geographical Analysis":"⌖", "Reports & Insights":"▣", "Power BI Report":"▦",
                 }.get(page_name, "•")
@@ -3083,6 +3083,7 @@ _HERO_ICONS = {
     "Contract Portfolio": '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h6"/>',
     "Power BI Report": '<rect x="4" y="12" width="4" height="8" rx="1"/><rect x="10" y="7" width="4" height="13" rx="1"/><rect x="16" y="3" width="4" height="17" rx="1"/>',
     "Power BI Report": '<rect x="4" y="12" width="4" height="8" rx="1"/><rect x="10" y="7" width="4" height="13" rx="1"/><rect x="16" y="3" width="4" height="17" rx="1"/>',
+    "Benchmarking": '<path d="M5 20V10M12 20V4M19 20v-7"/><path d="M3 20h18"/>',
     "Service Confirmations": '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/>',
     "Bill Import": '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',
     "Energy Generation": '<path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/>',
@@ -3121,6 +3122,7 @@ def render_hero(page):
         "Budgets / Savings": "Compare approved property energy budgets with actual costs and monitor planned and realized savings initiatives.",
         "Contract Portfolio": "Complete contract register across all properties and meters, with duration and expiry monitoring.",
         "Power BI Report": "Interactive Power BI report for Energy 360.",
+        "Benchmarking": "Compare properties on energy, cost and emissions per square foot, against the portfolio median and last year.",
         "Service Confirmations": "Which properties have confirmed your services, which are pending, and which have not been approached.",
         "Bill Import": "Pick a Databricks folder and every bill PDF in it is filed under its property, account, meter and commodity.",
         "Power BI Report": "Your Power BI report, embedded in Energy 360.",
@@ -4365,6 +4367,92 @@ def render_service_confirmations():
 
     with st.expander("Add or edit confirmations", expanded=False):
         render_crud_entity("service_confirmations", "Service Confirmations", None)
+
+
+def _benchmark_table(energy, label, prior=None):
+    """One row per property: annualised intensity per square foot, ranked against the portfolio median."""
+    area = (energy.dropna(subset=["gross_area_sqft"]).loc[lambda d: d["gross_area_sqft"] > 0]
+            .groupby("property_name")["gross_area_sqft"].max())
+    months = energy.groupby("property_name")["month"].nunique().clip(lower=1)
+    cost = energy.groupby("property_name")["cost_amount"].sum()
+    emis = energy.groupby("property_name")["emissions_kg_co2e"].sum()
+    use = energy[energy["commodity_label"] == label].groupby("property_name")["usage_quantity"].sum()
+    out = pd.DataFrame({"area": area}).join([cost.rename("cost"), emis.rename("emis"), use.rename("use"), months.rename("months")], how="left")
+    out = out.dropna(subset=["area"])
+    scale = 12.0 / out["months"].fillna(12)
+    out["Usage per sq ft"] = out["use"].fillna(0) * scale / out["area"]
+    out["Cost per sq ft ($)"] = out["cost"].fillna(0) * scale / out["area"]
+    out["Emissions per sq ft (kg CO2e)"] = out["emis"].fillna(0) * scale / out["area"]
+    out["Floor area (sq ft)"] = out["area"]
+    if prior is not None and not prior.empty:
+        out["Cost change vs last year"] = prior.reindex(out.index)
+    return out.drop(columns=["area", "cost", "emis", "use", "months"]).reset_index().rename(columns={"index": "property_name"})
+
+
+def _benchmark_bar(df, column, title, key, unit_note=""):
+    d = df.sort_values(column, ascending=False)
+    median = d[column].median()
+    fig = px.bar(d, x="property_name", y=column, title=title)
+    fig.add_hline(y=median, line_dash="dash", line_color="#D69B25",
+                  annotation_text=f"Portfolio median {median:,.2f}", annotation_position="top left")
+    fig.update_layout(xaxis_title="", yaxis_title=unit_note or column)
+    st.plotly_chart(format_plotly_numbers(fig), use_container_width=True, key=key)
+
+
+def render_benchmarking():
+    page_heading("Benchmarking",
+                 "Compare properties on energy, cost and emissions per square foot, against the portfolio median and last year.")
+    energy = _portfolio_energy("bench", prop=False, commodity=True)
+    if energy is None:
+        return
+    label = energy.attrs["commodity"]
+    year = energy.attrs.get("year_filter", "All")
+    prior_change = None
+    if year != "All":
+        full = _prepare_energy(get_property_energy_all())
+        cur = full[full["period_start_date"].dt.year == int(year)]
+        prev = full[full["period_start_date"].dt.year == int(year) - 1]
+        shared = set(cur["month"].dt.month.unique()) & set(prev["month"].dt.month.unique())
+        if shared:
+            c = cur[cur["month"].dt.month.isin(shared)].groupby("property_name")["cost_amount"].sum()
+            p = prev[prev["month"].dt.month.isin(shared)].groupby("property_name")["cost_amount"].sum()
+            prior_change = ((c / p.where(p > 0)) - 1.0) * 100.0
+    table = _benchmark_table(energy, label, prior_change)
+    if table.empty:
+        st.info("No property has a floor area recorded, so per-square-foot comparisons are not possible.")
+        return
+    skipped = energy["property_name"].nunique() - len(table)
+    median_cost = table["Cost per sq ft ($)"].median()
+    best = table.loc[table["Cost per sq ft ($)"].idxmin(), "property_name"]
+    worst = table.loc[table["Cost per sq ft ($)"].idxmax(), "property_name"]
+    metric_row([
+        ("Properties Compared", f"{len(table):,}", f"{skipped} property(ies) left out because no floor area is recorded" if skipped > 0 else None),
+        ("Median Cost per Sq Ft", f"${median_cost:,.2f}", "Annualised, all commodities"),
+        ("Lowest Cost per Sq Ft", best, f"${table['Cost per sq ft ($)'].min():,.2f} per sq ft"),
+        ("Highest Cost per Sq Ft", worst, f"${table['Cost per sq ft ($)'].max():,.2f} per sq ft"),
+    ])
+    a, b = st.columns(2)
+    with a:
+        _benchmark_bar(table, "Cost per sq ft ($)", "Energy cost per square foot (USD, annualised)", "bench_cost", "USD per sq ft")
+    with b:
+        _benchmark_bar(table, "Usage per sq ft", f"Usage per square foot: {label} (annualised)", "bench_usage", "per sq ft")
+    _benchmark_bar(table, "Emissions per sq ft (kg CO2e)", "Emissions per square foot (kg CO2e, annualised)", "bench_emis", "kg CO2e per sq ft")
+
+    for col in ["Cost per sq ft ($)", "Usage per sq ft", "Emissions per sq ft (kg CO2e)"]:
+        med = table[col].median()
+        table[col.split(" per")[0] + " vs median"] = np.where(med > 0, (table[col] / med - 1.0) * 100.0, np.nan)
+    table["Cost rank (1 = lowest)"] = table["Cost per sq ft ($)"].rank(method="min").astype(int)
+    med_cost = table["Cost per sq ft ($)"].median()
+    table["Flag"] = np.where(table["Cost per sq ft ($)"] > med_cost * 1.2, "Cost 20%+ above median",
+                    np.where(table["Cost per sq ft ($)"] < med_cost * 0.8, "Cost 20%+ below median", "Near median"))
+    show = ["property_name", "Floor area (sq ft)", "Cost per sq ft ($)", "Cost vs median", "Cost rank (1 = lowest)",
+            "Usage per sq ft", "Usage vs median", "Emissions per sq ft (kg CO2e)", "Emissions vs median", "Flag"]
+    if "Cost change vs last year" in table.columns:
+        show.insert(5, "Cost change vs last year")
+    st.markdown("**How each property compares**")
+    st.caption("Figures are annualised so properties with a different number of months of data compare fairly. "
+               "The vs-median and last-year columns are percentages. Last-year change compares the same calendar months.")
+    show_df(table[show].sort_values("Cost per sq ft ($)", ascending=False), "Benchmarking table")
 
 
 def render_contract_management(property_id, meters):
@@ -5619,6 +5707,7 @@ AI_PAGE_MAP = {
     "Energy Compliance": "Energy Compliance",
     "Budgets / Savings": "Budgets / Savings",
     "Contract Portfolio": "Contract Portfolio",
+    "Benchmarking": "Benchmarking",
     "Service Confirmations": "Service Confirmations",
     "Bill Import": "Bill Import",
     "Power BI Report": "Power BI Report",
@@ -5744,6 +5833,8 @@ def _build_ai_page_context(page, start_d=None, end_d=None, state="All US"):
 
     elif page == "Contract Portfolio":
         _ai_safe_load(context, "contract_register", get_all_contracts)
+    elif page == "Benchmarking":
+        _ai_safe_load(context, "benchmark_note", lambda: "Compares properties on energy, cost and emissions per square foot")
     elif page == "Service Confirmations":
         _ai_safe_load(context, "service_confirmations", lambda: data_client().query(
             f"SELECT * FROM {data_client().qschema}.fact_property_service_confirmation LIMIT 200"))
@@ -5986,6 +6077,7 @@ try:
     elif page=="Energy Compliance": render_energy_compliance()
     elif page=="Budgets / Savings": render_budgets_savings()
     elif page=="Contract Portfolio": render_contract_portfolio()
+    elif page=="Benchmarking": render_benchmarking()
     elif page=="Service Confirmations": render_service_confirmations()
     elif page=="Bill Import": render_bill_import()
     elif page=="Power BI Report": render_powerbi_report()
