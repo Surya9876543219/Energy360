@@ -18,7 +18,7 @@ env:
     valueFrom: sql-warehouse
   # Paste your Genie space ID here to make the assistant answer from Genie (leave empty to use the model endpoint below).
   - name: ENERGY360_GENIE_SPACE_ID
-    value: ""
+    value: "01f1f21676431feb8021ef3600592a7e"
   - name: ENERGY360_AI_ENDPOINT
     valueFrom: model
   - name: ENERGY360_BILLS_VOLUME_PATH
