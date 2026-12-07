@@ -2853,7 +2853,7 @@ def _choose_page(page_name):
 def filters():
     groups = [
         ("OVERVIEW", ["Executive Dashboard"]),
-        ("OPERATIONS", ["Property Energy Management", "Energy Compliance", "Budgets / Savings", "Contract Portfolio", "Bill Import"]),
+        ("OPERATIONS", ["Property Energy Management", "Energy Compliance", "Budgets / Savings", "Contract Portfolio", "Service Confirmations", "Bill Import"]),
         ("SUSTAINABILITY & MARKETS", [
             "Energy Generation", "Transmission & Distribution", "Energy Consumption",
             "Asset Management", "Forecasting & Analytics", "Sustainability",
@@ -2878,7 +2878,7 @@ def filters():
                 icon = {
                     "Executive Dashboard":"◉", "Energy Generation":"▥",
                     "Transmission & Distribution":"⚡", "Energy Consumption":"♧",
-                    "Property Energy Management":"⌂", "Energy Compliance":"▣", "Budgets / Savings":"▤", "Contract Portfolio":"▤", "Bill Import":"⇪", "Power BI Report":"▦", "Asset Management":"⚙", "Forecasting & Analytics":"⌁",
+                    "Property Energy Management":"⌂", "Energy Compliance":"▣", "Budgets / Savings":"▤", "Contract Portfolio":"▤", "Service Confirmations":"✔", "Bill Import":"⇪", "Power BI Report":"▦", "Asset Management":"⚙", "Forecasting & Analytics":"⌁",
                     "Sustainability":"❧", "Energy Cost & Trading":"▤",
                     "Geographical Analysis":"⌖", "Reports & Insights":"▣", "Power BI Report":"▦",
                 }.get(page_name, "•")
@@ -3083,6 +3083,7 @@ _HERO_ICONS = {
     "Contract Portfolio": '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h6"/>',
     "Power BI Report": '<rect x="4" y="12" width="4" height="8" rx="1"/><rect x="10" y="7" width="4" height="13" rx="1"/><rect x="16" y="3" width="4" height="17" rx="1"/>',
     "Power BI Report": '<rect x="4" y="12" width="4" height="8" rx="1"/><rect x="10" y="7" width="4" height="13" rx="1"/><rect x="16" y="3" width="4" height="17" rx="1"/>',
+    "Service Confirmations": '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/>',
     "Bill Import": '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',
     "Energy Generation": '<path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/>',
     "Transmission & Distribution": '<path d="M12 2v6M6 8h12M8 8l-3 14M16 8l3 14M9 14h6"/>',
@@ -3120,6 +3121,7 @@ def render_hero(page):
         "Budgets / Savings": "Compare approved property energy budgets with actual costs and monitor planned and realized savings initiatives.",
         "Contract Portfolio": "Complete contract register across all properties and meters, with duration and expiry monitoring.",
         "Power BI Report": "Interactive Power BI report for Energy 360.",
+        "Service Confirmations": "Which properties have confirmed your services, which are pending, and which have not been approached.",
         "Bill Import": "Pick a Databricks folder and every bill PDF in it is filed under its property, account, meter and commodity.",
         "Power BI Report": "Your Power BI report, embedded in Energy 360.",
         "Asset Management": "Monitor energy assets, operational health, performance and maintenance indicators.",
@@ -4285,6 +4287,84 @@ def render_reports(start_d, end_d, state):
     else:
         df = data_client().property_savings_portfolio_data()
     show_df(df, f"{report} report", 10000)
+
+
+SERVICE_STATUSES = ["Prospect", "Pending", "Confirmed", "Active", "Declined"]
+CONFIRMED_STATUSES = ("Confirmed", "Active")
+
+
+def render_service_confirmations():
+    page_heading("Service Confirmations",
+                 "Which properties have confirmed your services, which are pending, and which have not been approached.")
+    q = data_client().qschema
+    try:
+        props = data_client().query(f"SELECT property_id, property_name, city, state_code FROM {q}.dim_property")
+    except DataAccessError as exc:
+        st.error("Unable to load properties."); st.code(str(exc)); return
+    try:
+        conf = data_client().query(f"""
+            SELECT c.*, p.property_name, p.city, p.state_code
+            FROM {q}.fact_property_service_confirmation c
+            LEFT JOIN {q}.dim_property p ON c.property_id = p.property_id""")
+    except Exception:
+        st.info("The service confirmation table does not exist yet. Run sql/service_confirmations.sql in the Databricks SQL Editor, then reload this page.")
+        return
+    total = props["property_id"].nunique()
+    if conf.empty:
+        conf = pd.DataFrame(columns=["confirmation_id", "property_id", "property_name", "city", "state_code", "service_name",
+                                     "confirmation_status", "confirmed_date", "service_start_date", "contact_name", "notes"])
+    conf["confirmation_status"] = conf["confirmation_status"].astype(str).str.title()
+    by_prop = conf.groupby("property_id")["confirmation_status"].apply(set)
+    confirmed_props = {pid for pid, st_set in by_prop.items() if st_set & set(CONFIRMED_STATUSES)}
+    active_props = {pid for pid, st_set in by_prop.items() if "Active" in st_set}
+    pending_props = {pid for pid, st_set in by_prop.items() if "Pending" in st_set} - confirmed_props
+    approached = set(conf["property_id"].astype(str))
+    metric_row([
+        ("Properties", f"{total:,}", "All properties in your portfolio"),
+        ("Confirmed", f"{len(confirmed_props):,}", "Properties with at least one confirmed or active service"),
+        ("Receiving Service", f"{len(active_props):,}", "Properties with at least one active service"),
+        ("Pending", f"{len(pending_props):,}", "Properties that are waiting to confirm"),
+        ("Not Yet Approached", f"{max(total - len(approached), 0):,}", "Properties with no confirmation record at all"),
+        ("Confirmation Rate", f"{len(confirmed_props) / total * 100:,.1f}%" if total else "—", "Confirmed properties as a share of all properties"),
+    ])
+    a, b = st.columns(2)
+    with a:
+        status_counts = (conf.groupby("confirmation_status")["property_id"].nunique()
+                         .reindex(SERVICE_STATUSES, fill_value=0).reset_index())
+        status_counts.columns = ["Status", "Properties"]
+        fig = px.bar(status_counts, x="Status", y="Properties", title="Properties by confirmation status")
+        st.plotly_chart(format_plotly_numbers(fig), use_container_width=True, key="svc_status_chart")
+    with b:
+        if conf.empty:
+            st.info("No confirmation records yet.")
+        else:
+            svc = (conf[conf["confirmation_status"].isin(CONFIRMED_STATUSES)].groupby("service_name")["property_id"].nunique()
+                   .sort_values(ascending=False).reset_index())
+            svc.columns = ["Service", "Confirmed properties"]
+            if svc.empty:
+                st.info("No services have been confirmed yet.")
+            else:
+                fig = px.bar(svc, x="Service", y="Confirmed properties", title="Confirmed properties by service")
+                st.plotly_chart(format_plotly_numbers(fig), use_container_width=True, key="svc_service_chart")
+
+    c1, c2, c3 = st.columns(3)
+    status_pick = c1.multiselect("Status", SERVICE_STATUSES, default=[], key="svc_filter_status")
+    service_pick = c2.multiselect("Service", sorted(conf["service_name"].dropna().astype(str).unique()), key="svc_filter_service")
+    show_unapproached = c3.checkbox("Also list properties not yet approached", value=False, key="svc_unapproached")
+    view = conf.copy()
+    if status_pick:
+        view = view[view["confirmation_status"].isin(status_pick)]
+    if service_pick:
+        view = view[view["service_name"].isin(service_pick)]
+    cols = ["property_name", "city", "state_code", "service_name", "confirmation_status", "confirmed_date",
+            "service_start_date", "contact_name", "contact_email", "notes"]
+    show_df(view[[c for c in cols if c in view.columns]].sort_values(["property_name", "service_name"]), "Confirmations")
+    if show_unapproached:
+        missing = props[~props["property_id"].astype(str).isin(approached)].sort_values("property_name")
+        show_df(missing[["property_name", "city", "state_code"]], "Properties not yet approached", 2000)
+
+    with st.expander("Add or edit confirmations", expanded=False):
+        render_crud_entity("service_confirmations", "Service Confirmations", None)
 
 
 def render_contract_management(property_id, meters):
@@ -5539,6 +5619,7 @@ AI_PAGE_MAP = {
     "Energy Compliance": "Energy Compliance",
     "Budgets / Savings": "Budgets / Savings",
     "Contract Portfolio": "Contract Portfolio",
+    "Service Confirmations": "Service Confirmations",
     "Bill Import": "Bill Import",
     "Power BI Report": "Power BI Report",
     "Energy Generation": "Energy Generation",
@@ -5663,6 +5744,9 @@ def _build_ai_page_context(page, start_d=None, end_d=None, state="All US"):
 
     elif page == "Contract Portfolio":
         _ai_safe_load(context, "contract_register", get_all_contracts)
+    elif page == "Service Confirmations":
+        _ai_safe_load(context, "service_confirmations", lambda: data_client().query(
+            f"SELECT * FROM {data_client().qschema}.fact_property_service_confirmation LIMIT 200"))
 
     else:
         try:
@@ -5902,6 +5986,7 @@ try:
     elif page=="Energy Compliance": render_energy_compliance()
     elif page=="Budgets / Savings": render_budgets_savings()
     elif page=="Contract Portfolio": render_contract_portfolio()
+    elif page=="Service Confirmations": render_service_confirmations()
     elif page=="Bill Import": render_bill_import()
     elif page=="Power BI Report": render_powerbi_report()
     elif page=="Power BI Report": render_powerbi()

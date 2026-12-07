@@ -972,9 +972,13 @@ class EnergyData:
         "vendor_invoices": ("fact_vendor_invoice", "vendor_invoice_id"),
         "vendor_invoice_lines": ("fact_vendor_invoice_line", "vendor_invoice_line_id"),
         "vendor_payments": ("fact_vendor_payment", "vendor_payment_id"),
+        "service_confirmations": ("fact_property_service_confirmation", "confirmation_id"),
     }
 
     CRUD_RELATIONSHIPS = {
+        "fact_property_service_confirmation": {
+            "property_id": ("dim_property", "property_id", "property_name"),
+        },
         "dim_vendor": {
             "parent_vendor_id": ("dim_vendor", "vendor_id", "vendor_name"),
         },
