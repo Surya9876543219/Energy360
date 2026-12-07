@@ -3805,11 +3805,131 @@ def _is_true(series):
     return series.astype(str).str.strip().str.lower().isin(["true", "1", "yes", "y", "t"])
 
 
+@st.cache_data(ttl=900, show_spinner=False)
+def get_property_generation():
+    try:
+        q = data_client().qschema
+        df = data_client().query(f"""
+            SELECT g.*, p.property_name FROM {q}.fact_property_generation g
+            LEFT JOIN {q}.dim_property p ON g.property_id = p.property_id""")
+    except Exception:
+        return None
+    if df is None or df.empty:
+        return None
+    df["month"] = pd.to_datetime(df["month_start_date"])
+    for c in ["installed_capacity_kw", "generation_kwh", "capacity_factor_pct", "self_consumed_kwh",
+              "exported_kwh", "emissions_avoided_tco2e", "availability_pct"]:
+        df[c] = pd.to_numeric(df[c], errors="coerce")
+    return df
+
+
+@st.cache_data(ttl=900, show_spinner=False)
+def get_grid_reliability():
+    try:
+        q = data_client().qschema
+        df = data_client().query(f"""
+            SELECT r.*, p.property_name FROM {q}.fact_property_grid_reliability r
+            LEFT JOIN {q}.dim_property p ON r.property_id = p.property_id""")
+    except Exception:
+        return None
+    if df is None or df.empty:
+        return None
+    df["month"] = pd.to_datetime(df["month_start_date"])
+    for c in ["grid_availability_pct", "outage_count", "outage_duration_minutes", "voltage_sag_events", "power_factor",
+              "distribution_loss_pct", "peak_demand_kw", "avg_demand_kw", "load_factor_pct"]:
+        df[c] = pd.to_numeric(df[c], errors="coerce")
+    return df
+
+
+def _filter_site_data(df, energy):
+    """Apply the page's property and year filters to the on-site tables."""
+    if df is None:
+        return None
+    prop = energy.attrs.get("property_filter", "All Properties")
+    year = energy.attrs.get("year_filter", "All")
+    if prop != "All Properties":
+        df = df[df["property_name"].astype(str) == prop]
+    if year != "All":
+        df = df[df["month"].dt.year == int(year)]
+    return df
+
+
+def _sample_note(df):
+    sources = sorted({str(x) for x in df["data_source"].dropna().unique()}) if "data_source" in df.columns else []
+    if sources:
+        st.caption("Data source: " + ", ".join(sources))
+
+
+def _render_onsite_generation(energy):
+    st.markdown("### On-site Generation")
+    gen = _filter_site_data(get_property_generation(), energy)
+    if gen is None or gen.empty:
+        st.info("No on-site generation records are loaded. Run sql/sample_generation_and_grid_data.sql or load your own generation data into fact_property_generation.")
+        return
+    total = gen["generation_kwh"].sum()
+    self_used = gen["self_consumed_kwh"].sum()
+    solar_cf = gen.loc[gen["energy_source"].astype(str).str.contains("solar", case=False), "capacity_factor_pct"].mean()
+    metric_row([
+        ("On-site Generation", f"{total:,.0f} kWh", "Total energy produced on site"),
+        ("Self-consumed", f"{self_used / total * 100:,.1f}%" if total else "—", "Share of generation used at the property"),
+        ("Solar Capacity Factor", (f"{solar_cf:,.1f}%" if pd.notna(solar_cf) else "—"), "Solar output as a share of what the panels could produce running flat out"),
+        ("Emissions Avoided", f"{gen['emissions_avoided_tco2e'].sum():,.1f} tCO₂e", "Compared with buying the same energy from the grid"),
+    ])
+    a, b = st.columns(2)
+    with a:
+        by_month = gen.groupby(["month", "energy_source"], as_index=False)["generation_kwh"].sum()
+        fig = px.bar(by_month, x="month", y="generation_kwh", color="energy_source", title="Monthly on-site generation by source (kWh)")
+        fig.update_layout(barmode="stack", legend_title_text="")
+        st.plotly_chart(format_plotly_numbers(fig), use_container_width=True, key="gen_onsite_month")
+    with b:
+        by_prop = (gen.groupby(["property_name", "energy_source"], as_index=False)["generation_kwh"].sum()
+                   .sort_values("generation_kwh", ascending=False))
+        fig = px.bar(by_prop, x="property_name", y="generation_kwh", color="energy_source", title="On-site generation by property (kWh)")
+        fig.update_layout(barmode="stack", legend_title_text="")
+        st.plotly_chart(format_plotly_numbers(fig), use_container_width=True, key="gen_onsite_property")
+    _sample_note(gen)
+    st.markdown("### Energy Supply and Cost")
+
+
+def _render_grid_reliability(energy):
+    st.markdown("### Grid Reliability and Demand")
+    grid = _filter_site_data(get_grid_reliability(), energy)
+    if grid is None or grid.empty:
+        st.info("No grid reliability records are loaded. Run sql/sample_generation_and_grid_data.sql or load your own data into fact_property_grid_reliability.")
+        return
+    metric_row([
+        ("Grid Availability", f"{grid['grid_availability_pct'].mean():,.3f}%", "Average share of time the supply was on"),
+        ("Outages", f"{int(grid['outage_count'].sum()):,}", f"{grid['outage_duration_minutes'].sum():,.0f} minutes without supply in total"),
+        ("Avg Distribution Loss", f"{grid['distribution_loss_pct'].mean():,.2f}%", "Energy lost between the meter point and the building"),
+        ("Avg Power Factor", f"{grid['power_factor'].mean():,.3f}", "Closer to 1.0 means electricity is used efficiently"),
+    ])
+    a, b = st.columns(2)
+    with a:
+        trend = grid.groupby("month", as_index=False).agg(peak=("peak_demand_kw", "sum"), avg=("avg_demand_kw", "sum"))
+        fig = px.line(trend.melt("month", var_name="measure", value_name="kw"), x="month", y="kw", color="measure", markers=True,
+                      title="Peak and average demand across properties (kW)")
+        fig.update_layout(legend_title_text="")
+        st.plotly_chart(format_plotly_numbers(fig), use_container_width=True, key="grid_demand_trend")
+    with b:
+        out = grid.groupby("month", as_index=False).agg(outages=("outage_count", "sum"), minutes=("outage_duration_minutes", "sum"))
+        fig = px.bar(out, x="month", y="outages", title="Outages per month")
+        st.plotly_chart(format_plotly_numbers(fig), use_container_width=True, key="grid_outages")
+    by_prop = (grid.groupby("property_name", as_index=False)
+               .agg(availability_pct=("grid_availability_pct", "mean"), outages=("outage_count", "sum"),
+                    outage_minutes=("outage_duration_minutes", "sum"), peak_kw=("peak_demand_kw", "max"),
+                    load_factor_pct=("load_factor_pct", "mean"), power_factor=("power_factor", "mean"))
+               .sort_values("outages", ascending=False))
+    show_df(by_prop, "Reliability by property")
+    _sample_note(grid)
+    st.markdown("### Meters and Accounts")
+
+
 def render_generation(start_d, end_d, state):
-    page_heading("Energy Generation", "Energy supply, unit costs, supplier concentration and contract coverage.")
+    page_heading("Energy Generation", "On-site generation, energy supply, unit costs, supplier concentration and contract coverage.")
     energy = _portfolio_energy("gen")
     if energy is None:
         return
+    _render_onsite_generation(energy)
     nonwater = energy[~energy["commodity_name"].str.contains("water", case=False, na=False)]
     frame = (nonwater if not nonwater.empty else energy).copy()
     has_contract = (frame["contract_id"].notna() & ~frame["contract_id"].astype(str).str.strip().str.lower().isin(["", "none", "nan", "<na>", "null"])) \
@@ -3901,10 +4021,11 @@ def render_consumption(start_d, end_d, state):
 
 
 def render_grid(start_d, end_d, state):
-    page_heading("Transmission & Distribution", "Meters, utility accounts, load factor and peak demand across properties.")
+    page_heading("Transmission & Distribution", "Grid reliability, demand, losses, meters and utility accounts across properties.")
     energy = _portfolio_energy("grid", year=False)
     if energy is None:
         return
+    _render_grid_reliability(energy)
     selected = energy.attrs.get("property_filter", "All Properties")
     meters = get_property_meters_all().copy()
     accounts = get_property_accounts_all().copy()
