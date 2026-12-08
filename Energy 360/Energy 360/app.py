@@ -4975,6 +4975,99 @@ def _property_page_context(page_key):
     return selected_id, prop
 
 
+def _compliance_actual(metric_name, report):
+    """Pick the reported value that matches a standard's metric. Returns (value, unit)."""
+    m = str(metric_name or "").lower()
+    def num(key):
+        v = pd.to_numeric(report.get(key), errors="coerce")
+        return None if pd.isna(v) else float(v)
+    def unit(key):
+        u = report.get(key)
+        return "" if u is None or (isinstance(u, float) and pd.isna(u)) else str(u)
+    if "water" in m:
+        if num("water_use_intensity") is not None:
+            return num("water_use_intensity"), unit("water_intensity_unit")
+        return num("water_use_value"), unit("water_use_unit")
+    if any(k in m for k in ("ghg", "emission", "carbon", "co2")):
+        return num("emissions_tco2e"), "tCO2e"
+    if "eui" in m or "intensity" in m:
+        if num("energy_use_intensity") is not None:
+            return num("energy_use_intensity"), unit("energy_intensity_unit")
+    if num("energy_use_intensity") is not None and ("eui" in m or "intensity" in m):
+        return num("energy_use_intensity"), unit("energy_intensity_unit")
+    return num("energy_use_value"), unit("energy_use_unit")
+
+
+def _compliance_issue_table(obligations, reports):
+    """Obligations with the allowed threshold, the latest actual value and the issue (if any)."""
+    latest = {}
+    if reports is not None and not reports.empty:
+        rep = reports.copy()
+        rep["reporting_period_end"] = pd.to_datetime(rep["reporting_period_end"], errors="coerce")
+        rep = rep.sort_values("reporting_period_end", ascending=False)
+        for _, r in rep.iterrows():
+            latest.setdefault(str(r["obligation_id"]), r.to_dict())
+    ops = {"<=": "\u2264", ">=": "\u2265", "<": "<", ">": ">", "=": "="}
+    rows = []
+    for _, o in obligations.iterrows():
+        op = str(o.get("threshold_operator") or "").strip()
+        thr = pd.to_numeric(o.get("threshold_value"), errors="coerce")
+        unit = str(o.get("metric_unit") or "").strip()
+        unit = "" if unit.lower() == "nan" else unit
+        report = latest.get(str(o.get("obligation_id")))
+        actual, actual_unit = (None, "")
+        if report is not None:
+            actual, actual_unit = _compliance_actual(o.get("metric_name"), report)
+        unit_txt = unit or actual_unit
+        if op.upper() == "DISCLOSE" or not op:
+            allowed = "Disclosure only"
+        elif pd.isna(thr):
+            allowed = "Not set"
+        else:
+            allowed = f"{ops.get(op, op)} {thr:,.2f}".rstrip("0").rstrip(".") + (f" {unit_txt}" if unit_txt else "")
+        breach, issue = False, ""
+        if op.upper() == "DISCLOSE" or not op or pd.isna(thr):
+            issue = "" if report is not None else "No report submitted yet"
+        elif actual is None:
+            issue = "No actual value reported yet"
+        else:
+            t = float(thr)
+            breach = {"<=": actual > t, "<": actual >= t, ">=": actual < t, ">": actual <= t,
+                      "=": actual != t}.get(op, False)
+            if breach:
+                diff = abs(actual - t)
+                pct = f" ({diff / abs(t) * 100:.1f}%)" if t else ""
+                u = f" {unit_txt}" if unit_txt else ""
+                if op in ("<=", "<"):
+                    issue = f"Actual {actual:,.2f}{u} is above the allowed {t:,.2f} by {diff:,.2f}{pct}"
+                elif op in (">=", ">"):
+                    issue = f"Actual {actual:,.2f}{u} is below the required {t:,.2f} by {diff:,.2f}{pct}"
+                else:
+                    issue = f"Actual {actual:,.2f}{u} does not match the required {t:,.2f}"
+        rows.append({
+            "Standard": o.get("standard_name"), "Jurisdiction": o.get("jurisdiction_name"),
+            "Metric": o.get("metric_name"), "Allowed threshold": allowed,
+            "Actual value": (f"{actual:,.2f}" + (f" {unit_txt}" if unit_txt else "")) if actual is not None else "\u2014",
+            "Issue": issue or ("Within threshold" if actual is not None and not pd.isna(thr) and op.upper() != "DISCLOSE" else issue),
+            "Status": o.get("compliance_status"), "Frequency": o.get("reporting_frequency"),
+            "Next due": o.get("next_submission_due_date"), "Owner": o.get("responsible_owner"),
+            "_breach": breach,
+        })
+    df = pd.DataFrame(rows)
+    flags = df.pop("_breach")
+
+    def style(frame):
+        out = pd.DataFrame("", index=frame.index, columns=frame.columns)
+        for i in frame.index:
+            if flags.loc[i]:
+                out.loc[i, "Actual value"] = "color:#c62828;font-weight:700"
+                out.loc[i, "Issue"] = "color:#c62828;font-weight:600"
+            elif frame.loc[i, "Issue"] == "Within threshold":
+                out.loc[i, "Issue"] = "color:#2e7d32"
+        return out
+    return df.style.apply(style, axis=None)
+
+
 def render_energy_compliance():
     try:
         property_id, prop = _property_page_context("compliance")
@@ -5032,7 +5125,7 @@ def render_energy_compliance():
         if obligations.empty:
             st.info("No compliance obligations are configured for this property yet. Deploy the compliance SQL tables and add verified standards and property obligations.")
         else:
-            st.dataframe(obligations, use_container_width=True, hide_index=True)
+            st.dataframe(_compliance_issue_table(obligations, reports), use_container_width=True, hide_index=True)
         if not reports.empty:
             st.markdown("**Submitted / Prepared Reports**")
             st.dataframe(reports, use_container_width=True, hide_index=True)

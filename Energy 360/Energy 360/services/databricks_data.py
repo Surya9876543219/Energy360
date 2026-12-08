@@ -544,7 +544,8 @@ class EnergyData:
         return self.query(f"""
             SELECT report_id, obligation_id, reporting_period_start, reporting_period_end,
                    energy_use_value, energy_use_unit, water_use_value, water_use_unit,
-                   emissions_tco2e, energy_use_intensity, water_use_intensity,
+                   emissions_tco2e, energy_use_intensity, energy_intensity_unit,
+                   water_use_intensity, water_intensity_unit,
                    report_status, submission_date, submission_reference
             FROM {q}.fact_property_compliance_report
             WHERE property_id={pid}
