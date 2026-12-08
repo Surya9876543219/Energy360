@@ -4431,26 +4431,45 @@ def render_sustainability(start_d, end_d, state):
         ("ENERGY STAR Score", f"{star:,.0f}" if star is not None else "—", "Average of certified properties (75+ is high performing)"),
     ])
     detail = _energy_detail(energy)
-    yearly = energy.assign(year=energy["month"].dt.year).groupby("year", as_index=False)["emissions_tco2e"].sum()
+    trend = get_prepared_energy()
+    if prop != "All Properties":
+        trend = trend[trend["property_name"] == prop]
+    trend = trend.assign(year=trend["month"].dt.year)
+    yearly = trend.groupby("year", as_index=False)["emissions_tco2e"].sum()
     a, b = st.columns(2)
     with a:
-        fig = go.Figure(go.Bar(x=[f"FY {y}" for y in yearly["year"]], y=yearly["emissions_tco2e"], name="Emissions", marker_color="#2E6DB4"))
         em_goal = None
         if goals is not None:
             g = goals[goals["metric"].astype(str).eq("Emissions reduction")]
             if not g.empty:
                 em_goal = g.iloc[0]
-        if em_goal is not None and len(yearly) >= 2:
-            by = int(em_goal["baseline_year"]) if pd.notna(em_goal["baseline_year"]) else int(yearly["year"].min())
-            if by not in set(yearly["year"]):
-                by = int(yearly["year"].min())
-            base = float(yearly.loc[yearly["year"] == by, "emissions_tco2e"].iloc[0])
-            ty, red = int(em_goal["target_year"]), float(em_goal["target_value"])
-            path_years = list(range(by, ty + 1))
-            path = [base * (1 - red / 100 * (y - by) / max(ty - by, 1)) for y in path_years]
-            fig.add_trace(go.Scatter(x=[f"FY {y}" for y in path_years], y=path, mode="lines", name=f"Target path (-{red:.0f}% by {ty})",
-                                     line=dict(color="#0B3C75", dash="dash")))
-        fig.update_layout(title="Emissions vs reduction target (tCO₂e)", legend_title_text="", xaxis_title="")
+        if len(yearly) >= 2:
+            fig = go.Figure(go.Bar(x=[f"FY {y}" for y in yearly["year"]], y=yearly["emissions_tco2e"], name="Emissions",
+                                   marker_color="#2E6DB4", hovertemplate="<b>%{x}</b><br>%{y:,.1f} tCO₂e<extra></extra>", meta="custom_hover"))
+            if em_goal is not None:
+                by = int(em_goal["baseline_year"]) if pd.notna(em_goal["baseline_year"]) else int(yearly["year"].min())
+                if by not in set(yearly["year"]):
+                    by = int(yearly["year"].min())
+                base = float(yearly.loc[yearly["year"] == by, "emissions_tco2e"].iloc[0])
+                ty, red = int(em_goal["target_year"]), float(em_goal["target_value"])
+                path_years = list(range(by, ty + 1))
+                path = [base * (1 - red / 100 * (y - by) / max(ty - by, 1)) for y in path_years]
+                fig.add_trace(go.Scatter(x=[f"FY {y}" for y in path_years], y=path, mode="lines", name=f"Target path (-{red:.0f}% by {ty})",
+                                         line=dict(color="#0B3C75", dash="dash"), hovertemplate="<b>%{x}</b><br>Target %{y:,.1f} tCO₂e<extra></extra>", meta="custom_hover"))
+            fig.update_layout(title="Emissions vs reduction target (tCO₂e)", legend_title_text="", xaxis_title="")
+        else:
+            # Only one year of data: a yearly bar says nothing, so show the months against the target level.
+            monthly = trend.groupby("month", as_index=False)["emissions_tco2e"].sum()
+            fig = go.Figure(go.Bar(x=monthly["month"], y=monthly["emissions_tco2e"], name="Emissions",
+                                   marker_color="#2E6DB4", hovertemplate="<b>%{x|%B %Y}</b><br>%{y:,.1f} tCO₂e<extra></extra>", meta="custom_hover"))
+            if em_goal is not None and len(monthly):
+                red, ty = float(em_goal["target_value"]), int(em_goal["target_year"])
+                level = monthly["emissions_tco2e"].mean() * (1 - red / 100)
+                fig.add_trace(go.Scatter(x=monthly["month"], y=[level] * len(monthly), mode="lines",
+                                         name=f"Monthly level needed by {ty} (-{red:.0f}%)", line=dict(color="#0B3C75", dash="dash"),
+                                         hovertemplate=f"Needed by {ty}: %{{y:,.1f}} tCO₂e a month<extra></extra>", meta="custom_hover"))
+            fig.update_layout(title="Monthly emissions vs reduction target (tCO₂e)", legend_title_text="", xaxis_title="")
+            fig.update_xaxes(tickformat="%b %Y")
         st.plotly_chart(format_plotly_numbers(fig), use_container_width=True, key="sus_year_target")
     with b:
         if green is not None and not green.empty:
