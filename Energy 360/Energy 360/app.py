@@ -2470,9 +2470,9 @@ def render_crud_entity(entity, title, property_id):
         <style>
           .st-key-{_table_key} {{ overflow: auto !important; max-height: 72vh; border: 1px solid #E3EAF1; border-radius: 10px; }}
           .st-key-{_table_key} > * {{ min-width: {_min_px}px; }}
-          .st-key-{_table_key} > *:has([class*="st-key-crud_delete_row_"] button:hover,[class*="st-key-crud_delete_row_"] button:hover span{color:#B3261E !important;border-color:#B3261E !important}
-[class*="st-key-crud_edit_row_"] button:hover,[class*="st-key-crud_edit_row_"] button:hover span,[class*="st-key-crud_view_bill_pdf_"] button:hover,[class*="st-key-bb_view_"] button:hover{color:#0B6FA4 !important;border-color:#0B6FA4 !important}
-.bill-grid-header) {{ border-radius: 0; }}
+          .st-key-{_table_key} > *:has(.bill-grid-header) {{ border-radius: 0; }}
+        [class*="st-key-crud_delete_row_"] button:hover,[class*="st-key-crud_delete_row_"] button:hover span{{color:#B3261E !important;border-color:#B3261E !important}}
+[class*="st-key-crud_edit_row_"] button:hover,[class*="st-key-crud_edit_row_"] button:hover span,[class*="st-key-crud_view_bill_pdf_"] button:hover,[class*="st-key-bb_view_"] button:hover{{color:#0B6FA4 !important;border-color:#0B6FA4 !important}}
         </style>
         """, unsafe_allow_html=True)
 
