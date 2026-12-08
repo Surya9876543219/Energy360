@@ -198,6 +198,8 @@ def _prettify_figure(fig):
                         setattr(trace, attr, new_vals)
             # Hover shows only the value (no "Property Name=..." text).
             kind = getattr(trace, "type", "")
+            if getattr(trace, "meta", None) == "custom_hover":
+                continue
             if kind == "bar":
                 horizontal = getattr(trace, "orientation", None) == "h"
                 trace.hovertemplate = ("%{x:,.2f}" if horizontal else "%{y:,.2f}") + "<extra></extra>"
@@ -4245,12 +4247,12 @@ def _render_asset_health(selected):
         fig = px.bar(cond, x="condition_score", y="asset_type", orientation="h",
                      title="Average condition by equipment type (0-100)", range_x=[0, 100],
                      color=cond["condition_score"].map(lambda v: "Poor (under 50)" if v < 50 else ("Fair (50-69)" if v < 70 else "Good (70+)")),
-                     color_discrete_map={"Poor (under 50)": "#B8453A", "Fair (50-69)": "#E0A93B", "Good (70+)": "#2E7D6B"})
+                     color_discrete_map={"Poor (under 50)": "#0B3C75", "Fair (50-69)": "#2E6DB4", "Good (70+)": "#9CC5E8"})
         fig.update_layout(legend_title_text="", yaxis_title="", xaxis_title="")
         st.plotly_chart(fig, use_container_width=True, key="asset_condition_type")
     with b:
         stat = assets.groupby("asset_status", as_index=False).size()
-        colors = {"Operational": "#2E7D6B", "Under Maintenance": "#E0A93B", "Needs Repair": "#D9772B", "Replace Soon": "#B8453A"}
+        colors = {"Operational": "#9CC5E8", "Under Maintenance": "#5B9BD5", "Needs Repair": "#2E6DB4", "Replace Soon": "#0B3C75"}
         fig = px.pie(stat, names="asset_status", values="size", hole=.55, title="Equipment status",
                      color="asset_status", color_discrete_map=colors)
         st.plotly_chart(fig, use_container_width=True, key="asset_status_pie")
@@ -4259,18 +4261,28 @@ def _render_asset_health(selected):
         with c:
             wo = orders.groupby(["work_type", "display_status"], as_index=False).size()
             fig = px.bar(wo, x="work_type", y="size", color="display_status", title="Work orders by type and status",
-                         color_discrete_map={"Completed": "#2E7D6B", "In Progress": "#3B7DD8", "Scheduled": "#B0BEC5", "Overdue": "#B8453A"},
+                         color_discrete_map={"Completed": "#5B9BD5", "In Progress": "#2E6DB4", "Scheduled": "#B7D3EE", "Overdue": "#0B3C75"},
                          category_orders={"display_status": ["Completed", "In Progress", "Scheduled", "Overdue"]})
+            fig.update_traces(meta="custom_hover", hovertemplate="<b>%{x}</b><br>%{fullData.name}: %{y} work orders<extra></extra>")
             fig.update_layout(barmode="stack", legend_title_text="", xaxis_title="", yaxis_title="Work orders")
             st.plotly_chart(fig, use_container_width=True, key="asset_wo_type")
         with d:
             done = orders[orders["work_status"].eq("Completed")].copy()
             done["month"] = done["completed_date"].dt.to_period("M").dt.to_timestamp()
-            cost = done.groupby(["month", "work_type"], as_index=False)["cost_amount"].sum()
-            fig = px.bar(cost, x="month", y="cost_amount", color="work_type", title="Maintenance cost by month (USD)",
-                         color_discrete_map={"Preventive Maintenance": "#2F6F9F", "Repair": "#D9772B", "Cleaning": "#5FB3A1", "Inspection": "#8E7CC3", "Replacement": "#B8453A"})
-            fig.update_layout(barmode="stack", legend_title_text="", xaxis_title="", yaxis_title="")
+            cost = done.pivot_table(index="month", columns="work_type", values="cost_amount", aggfunc="sum", fill_value=0)
+            if not cost.empty:
+                cost = cost.reindex(pd.date_range(cost.index.min(), cost.index.max(), freq="MS"), fill_value=0)
+            total = cost.sum(axis=1)
+            breakdown = cost.apply(lambda r: "<br>".join(f"{k}: ${v:,.0f}" for k, v in r.items() if v > 0) or "No completed work", axis=1)
+            fig = go.Figure(go.Scatter(
+                x=total.index, y=total.values, mode="lines+markers", name="Total cost", meta="custom_hover",
+                line=dict(color="#2E6DB4", width=2.5), marker=dict(size=7, color="#0B3C75"),
+                fill="tozeroy", fillcolor="rgba(91,155,213,0.18)", customdata=breakdown.values,
+                hovertemplate="<b>%{x|%B %Y}</b><br>Total: $%{y:,.0f}<br>%{customdata}<extra></extra>"))
+            fig.update_layout(title="Maintenance cost by month (USD)", showlegend=False)
+            fig.update_xaxes(tickformat="%b %Y", dtick="M3")
             st.plotly_chart(format_plotly_numbers(fig), use_container_width=True, key="asset_cost_month")
+
     st.markdown("### Needs attention")
     watch = assets[(assets["asset_status"] != "Operational") | (assets["condition_score"] < 60)]
     show_df(watch.sort_values("condition_score")[["property_name", "asset_name", "asset_type", "asset_status", "condition_score",
@@ -4422,7 +4434,7 @@ def render_sustainability(start_d, end_d, state):
     yearly = energy.assign(year=energy["month"].dt.year).groupby("year", as_index=False)["emissions_tco2e"].sum()
     a, b = st.columns(2)
     with a:
-        fig = go.Figure(go.Bar(x=[f"FY {y}" for y in yearly["year"]], y=yearly["emissions_tco2e"], name="Emissions", marker_color="#2E7D6B"))
+        fig = go.Figure(go.Bar(x=[f"FY {y}" for y in yearly["year"]], y=yearly["emissions_tco2e"], name="Emissions", marker_color="#2E6DB4"))
         em_goal = None
         if goals is not None:
             g = goals[goals["metric"].astype(str).eq("Emissions reduction")]
@@ -4437,14 +4449,14 @@ def render_sustainability(start_d, end_d, state):
             path_years = list(range(by, ty + 1))
             path = [base * (1 - red / 100 * (y - by) / max(ty - by, 1)) for y in path_years]
             fig.add_trace(go.Scatter(x=[f"FY {y}" for y in path_years], y=path, mode="lines", name=f"Target path (-{red:.0f}% by {ty})",
-                                     line=dict(color="#B8453A", dash="dash")))
+                                     line=dict(color="#0B3C75", dash="dash")))
         fig.update_layout(title="Emissions vs reduction target (tCO₂e)", legend_title_text="", xaxis_title="")
         st.plotly_chart(format_plotly_numbers(fig), use_container_width=True, key="sus_year_target")
     with b:
         if green is not None and not green.empty:
             rm = green.groupby("month", as_index=False)["renewable_electricity_pct"].mean()
             fig = px.line(rm, x="month", y="renewable_electricity_pct", markers=True, title="Renewable electricity share (%)")
-            fig.update_traces(line_color="#3B7DD8", marker_color="#3B7DD8")
+            fig.update_traces(line_color="#5B9BD5", marker_color="#5B9BD5")
             fig.update_layout(yaxis_range=[0, 100], xaxis_title="", yaxis_title="")
             st.plotly_chart(fig, use_container_width=True, key="sus_renew")
         else:
@@ -4456,14 +4468,14 @@ def render_sustainability(start_d, end_d, state):
             wp["Landfilled"] = wp["waste_generated_kg"] - wp["waste_diverted_kg"]
             wp = wp.rename(columns={"waste_diverted_kg": "Diverted"})
             fig = px.bar(wp, x="property_name", y=["Diverted", "Landfilled"], title="Waste diverted vs landfilled by property (kg)",
-                         color_discrete_map={"Diverted": "#2E7D6B", "Landfilled": "#B0A090"})
+                         color_discrete_map={"Diverted": "#2E6DB4", "Landfilled": "#B7D3EE"})
             fig.update_layout(barmode="stack", legend_title_text="", xaxis_title="", yaxis_title="")
             st.plotly_chart(format_plotly_numbers(fig), use_container_width=True, key="sus_waste")
     with d:
         by_comm = energy.groupby("commodity_name", as_index=False)["emissions_tco2e"].sum()
         fig = px.bar(by_comm, x="commodity_name", y="emissions_tco2e", custom_data=["commodity_name"],
                      title="Emissions by energy source (tCO₂e)")
-        fig.update_traces(marker_color="#2F6F9F")
+        fig.update_traces(marker_color="#5B9BD5")
         plotly_drilldown(fig, detail, "sus_commodity_detail", "emissions by commodity", "commodity_name")
     if goals is not None and not goals.empty:
         st.markdown("### Sustainability goals")
