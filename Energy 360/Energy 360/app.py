@@ -6146,6 +6146,22 @@ try:
         # Switching tabs: hide the previous tab's visuals while the new one loads.
         st.markdown('<style>[data-testid="stMain"] [data-stale="true"]{display:none !important}</style>', unsafe_allow_html=True)
     render_hero(page)
+    # When the page changes, hide the previous page straight away and show a loader until the new one is ready.
+    _last_page = st.session_state.get("_energy360_last_page")
+    _loader = st.empty()
+    if _last_page is not None and _last_page != page:
+        _loader.markdown(
+            """<style>
+            [data-testid="stMain"] [data-stale="true"],
+            [data-testid="stMain"] .stale-element { display: none !important; }
+            .e360-page-loader { display:flex; align-items:center; gap:.7rem; margin:2.2rem 0; color:#17324D; font-weight:650; }
+            .e360-page-loader i { width:22px; height:22px; border-radius:50%; border:3px solid #CFE6EE; border-top-color:#08AFC2;
+                                   animation: e360spin .8s linear infinite; display:inline-block; }
+            @keyframes e360spin { to { transform: rotate(360deg); } }
+            </style>
+            <div class="e360-page-loader"><i></i> Loading """ + html.escape(str(page)) + """...</div>""",
+            unsafe_allow_html=True)
+    st.session_state["_energy360_last_page"] = page
     # Global filter pane removed: use the full available date range and all US states.
     try:
         start_d, end_d = date_bounds()
@@ -6172,7 +6188,9 @@ try:
     elif page=="Geographical Analysis": render_geography(start_d,end_d)
     elif page=="Reports & Insights": render_reports(start_d,end_d,state)
     render_energy360_ai_assistant(page, start_d, end_d, state)
+    _loader.empty()
 except DataAccessError as e:
+    _loader.empty()
     st.error("Could not connect to your Energy 360 data.")
     st.code(str(e))
     st.markdown("""
