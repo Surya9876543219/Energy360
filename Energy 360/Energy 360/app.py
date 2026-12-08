@@ -1825,7 +1825,7 @@ def _render_bill_import_page():
             if aid and aid in acct_labels:
                 commodity = acct_labels[aid].split(" · ", 1)[-1]
             cols[6].markdown(commodity or "—")
-            if cols[7].button("View", key=f"bb_view_{iid}", help="Open this PDF"):
+            if cols[7].button(" ", icon=":material/picture_as_pdf:", key=f"bb_view_{iid}", help="View this PDF"):
                 _bill_import_pdf_dialog(item["name"], item["raw"])
             if include:
                 chosen.append({**item, "selection": {"property_id": pid, "account_id": aid, "meter_id": mid, "bill_number": bill_no}})
@@ -2470,7 +2470,9 @@ def render_crud_entity(entity, title, property_id):
         <style>
           .st-key-{_table_key} {{ overflow: auto !important; max-height: 72vh; border: 1px solid #E3EAF1; border-radius: 10px; }}
           .st-key-{_table_key} > * {{ min-width: {_min_px}px; }}
-          .st-key-{_table_key} > *:has(.bill-grid-header) {{ border-radius: 0; }}
+          .st-key-{_table_key} > *:has([class*="st-key-crud_delete_row_"] button:hover,[class*="st-key-crud_delete_row_"] button:hover span{color:#B3261E !important;border-color:#B3261E !important}
+[class*="st-key-crud_edit_row_"] button:hover,[class*="st-key-crud_edit_row_"] button:hover span,[class*="st-key-crud_view_bill_pdf_"] button:hover,[class*="st-key-bb_view_"] button:hover{color:#0B6FA4 !important;border-color:#0B6FA4 !important}
+.bill-grid-header) {{ border-radius: 0; }}
         </style>
         """, unsafe_allow_html=True)
 
@@ -2640,19 +2642,19 @@ def render_crud_entity(entity, title, property_id):
                     linked_pdf = (bill_pdf_paths.get(str(bill_row.get("energy_bill_id", "")), "")
                                   if entity == "bill_lines" else bill_pdf_paths.get(record_id, ""))
                     with action_cols[pos]:
-                        if st.button("PDF", key=f"crud_view_bill_pdf_{property_id}_{record_id}", help="View original bill PDF",
+                        if st.button(" ", icon=":material/picture_as_pdf:", key=f"crud_view_bill_pdf_{property_id}_{record_id}", help="View original bill PDF",
                                      disabled=not bool(linked_pdf), use_container_width=True):
                             st.session_state[f"crud_active_bill_pdf_{property_id}"] = linked_pdf
                             st.session_state[f"crud_active_bill_pdf_rec_{property_id}"] = record_id
                             st.rerun(scope="fragment")
                     pos += 1
                 with action_cols[pos]:
-                    if st.button("Edit", key=f"crud_edit_row_{entity}_{property_id}_{record_id}", help=f"Edit this {noun.lower()}", use_container_width=True):
+                    if st.button(" ", icon=":material/edit:", key=f"crud_edit_row_{entity}_{property_id}_{record_id}", help=f"Edit this {noun.lower()}", use_container_width=True):
                         st.session_state[active_edit_key] = record_id
                         st.session_state.pop(active_delete_key, None)
                         st.rerun(scope="fragment")
                 with action_cols[pos + 1]:
-                    if st.button("Delete", key=f"crud_delete_row_{entity}_{property_id}_{record_id}", help=f"Delete this {noun.lower()}", use_container_width=True):
+                    if st.button(" ", icon=":material/delete:", key=f"crud_delete_row_{entity}_{property_id}_{record_id}", help=f"Delete this {noun.lower()}", use_container_width=True):
                         st.session_state[active_delete_key] = record_id
                         st.session_state.pop(active_edit_key, None)
                         st.rerun(scope="fragment")
@@ -4875,7 +4877,7 @@ def render_contract_management(property_id, meters):
                 "I confirm that I want to delete this contract link.",
                 key=f"confirm_delete_contract_{property_id}_{scope}_{selected_link}",
             )
-            if st.button("Delete Contract", type="secondary",
+            if st.button("Delete Contract", icon=":material/delete:", type="secondary",
                          disabled=not confirm_delete,
                          key=f"delete_contract_{property_id}_{scope}_{selected_link}"):
                 try:
