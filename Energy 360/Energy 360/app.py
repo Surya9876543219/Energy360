@@ -2497,9 +2497,12 @@ def render_crud_entity(entity, title, property_id):
       div[data-testid="stHorizontalBlock"]:has(.bill-grid-header) [data-testid="stElementContainer"] { width: 100% !important; margin: 0 !important; }
       .bill-grid-header {
         height: 46px; box-sizing: border-box; display: flex; align-items: center;
-        padding: 0 12px; color: #17324D; font-size: 11px; font-weight: 750;
-        letter-spacing: .03em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        padding: 0 8px; color: #17324D; font-size: 11px; font-weight: 750;
+        letter-spacing: .02em; text-transform: uppercase; line-height: 1.15;
+        white-space: normal; overflow: visible; word-break: normal;
       }
+      .bill-grid-header.right { text-align: right; }
+      .bill-grid-header.center { text-align: center; }
       .bill-grid-header.right { justify-content: flex-end; }
       .bill-grid-header.center { justify-content: center; }
       .bill-grid-cell {
@@ -3756,13 +3759,22 @@ def _filter_columns(*kinds):
     return dict(zip(kinds, cols))
 
 
+@st.cache_data(ttl=900, show_spinner=False)
+def get_prepared_energy():
+    """The cleaned property energy table, built once instead of on every click."""
+    raw = get_property_energy_all()
+    if raw is None or raw.empty:
+        return None
+    return _prepare_energy(raw)
+
+
 def _portfolio_energy(prefix, year=True, prop=True, commodity=False):
     """Fiscal-year, property and (optionally) commodity filters plus prepared energy data."""
     raw = get_property_energy_all()
     if raw is None or raw.empty:
         st.info("No property energy usage records were found.")
         return None
-    energy = _prepare_energy(raw)
+    energy = get_prepared_energy()
     years = sorted({int(y) for y in energy["period_start_date"].dt.year.dropna().unique()}, reverse=True)
     names = sorted(energy["property_name"].unique())
     kinds = [k for k, on in (("year", year), ("property", prop), ("commodity", commodity)) if on]
@@ -4358,7 +4370,7 @@ def render_reports(start_d, end_d, state):
     report = st.selectbox("Select report", ["Energy Usage", "Meters", "Utility Accounts", "Contracts", "Budgets", "Savings Initiatives"],
                           key="reports_choice")
     if report == "Energy Usage":
-        df = _energy_detail(_prepare_energy(get_property_energy_all())).drop(columns=["drill_month"])
+        df = _energy_detail(get_prepared_energy()).drop(columns=["drill_month"])
     elif report == "Meters":
         df = get_property_meters_all()
     elif report == "Utility Accounts":
@@ -4490,7 +4502,7 @@ def render_benchmarking():
     year = energy.attrs.get("year_filter", "All")
     prior_change = None
     if year != "All":
-        full = _prepare_energy(get_property_energy_all())
+        full = get_prepared_energy()
         cur = full[full["period_start_date"].dt.year == int(year)]
         prev = full[full["period_start_date"].dt.year == int(year) - 1]
         shared = set(cur["month"].dt.month.unique()) & set(prev["month"].dt.month.unique())

@@ -6,6 +6,10 @@ command:
   - 0.0.0.0
   - --server.port
   - "8000"
+  - --server.fileWatcherType
+  - none
+  - --server.runOnSave
+  - "false"
 
 env:
   - name: STREAMLIT_BROWSER_GATHER_USAGE_STATS
