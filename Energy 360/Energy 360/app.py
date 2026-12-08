@@ -213,7 +213,17 @@ def _prettify_figure(fig):
                                        else "%{hovertext}") + "<extra></extra>"
         except Exception:
             continue
+    # Bars that each sit alone in their own category (colour = category) must be centred over their label,
+    # not offset as if they were grouped side by side.
+    bars = [t for t in fig.data if getattr(t, "type", "") == "bar" and getattr(t, "x", None) is not None]
+    if len(bars) > 1 and all(getattr(t, "orientation", None) != "h" for t in bars):
+        seen = [set(map(str, t.x)) for t in bars]
+        if all(not (seen[i] & seen[j]) for i in range(len(seen)) for j in range(i + 1, len(seen))):
+            fig.update_layout(barmode="overlay", bargap=0.45)
+            fig.update_traces(offsetgroup=None, alignmentgroup=None, selector=dict(type="bar"))
     # One layout for every chart: same height, no axis titles, legend under the title, no toolbar overlap.
+    fig.for_each_xaxis(lambda a: a.update(tickfont=dict(size=11)))
+    fig.for_each_yaxis(lambda a: a.update(tickfont=dict(size=11)))
     fig.for_each_xaxis(lambda a: a.update(title_text=None, automargin=True))
     fig.for_each_yaxis(lambda a: a.update(title_text=None, automargin=True))
     has_legend = sum(1 for t in fig.data if getattr(t, "showlegend", None) is not False and getattr(t, "name", None)) > 1 \
@@ -433,7 +443,7 @@ div[data-testid="stPopoverBody"] [data-testid="stTextInput"] input { padding-rig
 .property-chart-section-heading {
     font-weight: 800 !important;
     text-transform: none !important;
-    font-size: 1rem;
+    font-size: 1.15rem;
     color: #183B59;
     margin: 0 0 0.75rem 0;
 }
@@ -1825,7 +1835,7 @@ def _render_bill_import_page():
             if aid and aid in acct_labels:
                 commodity = acct_labels[aid].split(" · ", 1)[-1]
             cols[6].markdown(commodity or "—")
-            if cols[7].button(" ", icon=":material/picture_as_pdf:", key=f"bb_view_{iid}", help="View this PDF"):
+            if cols[7].button("View", icon=":material/picture_as_pdf:", key=f"bb_view_{iid}", help="View this PDF"):
                 _bill_import_pdf_dialog(item["name"], item["raw"])
             if include:
                 chosen.append({**item, "selection": {"property_id": pid, "account_id": aid, "meter_id": mid, "bill_number": bill_no}})
@@ -2471,8 +2481,17 @@ def render_crud_entity(entity, title, property_id):
           .st-key-{_table_key} {{ overflow: auto !important; max-height: 72vh; border: 1px solid #E3EAF1; border-radius: 10px; }}
           .st-key-{_table_key} > * {{ min-width: {_min_px}px; }}
           .st-key-{_table_key} > *:has(.bill-grid-header) {{ border-radius: 0; }}
-        [class*="st-key-crud_delete_row_"] button:hover,[class*="st-key-crud_delete_row_"] button:hover span{{color:#B3261E !important;border-color:#B3261E !important}}
-[class*="st-key-crud_edit_row_"] button:hover,[class*="st-key-crud_edit_row_"] button:hover span,[class*="st-key-crud_view_bill_pdf_"] button:hover,[class*="st-key-bb_view_"] button:hover{{color:#0B6FA4 !important;border-color:#0B6FA4 !important}}
+        [class*="st-key-crud_edit_row_"] button, [class*="st-key-crud_delete_row_"] button, [class*="st-key-crud_view_bill_pdf_"] button, [class*="st-key-bb_view_"] button {{
+            min-height: 34px !important; padding: 0 10px !important; border-radius: 8px !important; border: 0 !important;
+            font-size: 12.5px !important; font-weight: 700 !important; color: #FFFFFF !important; gap: 4px !important; }}
+          [class*="st-key-crud_edit_row_"] button *, [class*="st-key-crud_delete_row_"] button *, [class*="st-key-crud_view_bill_pdf_"] button *, [class*="st-key-bb_view_"] button * {{ color: #FFFFFF !important; font-size: 12.5px !important; }}
+          [class*="st-key-crud_edit_row_"] button {{ background: #1E8E5A !important; }}
+          [class*="st-key-crud_edit_row_"] button:hover {{ background: #17734A !important; }}
+          [class*="st-key-crud_delete_row_"] button {{ background: #C62828 !important; }}
+          [class*="st-key-crud_delete_row_"] button:hover {{ background: #A61F1F !important; }}
+          [class*="st-key-crud_view_bill_pdf_"] button, [class*="st-key-bb_view_"] button {{ background: #1565C0 !important; }}
+          [class*="st-key-crud_view_bill_pdf_"] button:hover, [class*="st-key-bb_view_"] button:hover {{ background: #0F4C95 !important; }}
+          [class*="st-key-crud_view_bill_pdf_"] button:disabled {{ background: #B8C4D0 !important; }}
         </style>
         """, unsafe_allow_html=True)
 
@@ -2508,7 +2527,7 @@ def render_crud_entity(entity, title, property_id):
       div[data-testid="stHorizontalBlock"]:has(.bill-grid-header) [data-testid="stElementContainer"] { width: 100% !important; margin: 0 !important; }
       .bill-grid-header {
         height: 46px; box-sizing: border-box; display: flex; align-items: center;
-        padding: 0 8px; color: #17324D; font-size: 10.5px; font-weight: 750;
+        padding: 0 12px; color: #17324D; font-size: 11px; font-weight: 750;
         letter-spacing: .01em; text-transform: uppercase; line-height: 1.15;
         white-space: normal; overflow: visible; word-break: normal;
       }
@@ -2642,19 +2661,19 @@ def render_crud_entity(entity, title, property_id):
                     linked_pdf = (bill_pdf_paths.get(str(bill_row.get("energy_bill_id", "")), "")
                                   if entity == "bill_lines" else bill_pdf_paths.get(record_id, ""))
                     with action_cols[pos]:
-                        if st.button(" ", icon=":material/picture_as_pdf:", key=f"crud_view_bill_pdf_{property_id}_{record_id}", help="View original bill PDF",
+                        if st.button("PDF", icon=":material/picture_as_pdf:", key=f"crud_view_bill_pdf_{property_id}_{record_id}", help="View original bill PDF",
                                      disabled=not bool(linked_pdf), use_container_width=True):
                             st.session_state[f"crud_active_bill_pdf_{property_id}"] = linked_pdf
                             st.session_state[f"crud_active_bill_pdf_rec_{property_id}"] = record_id
                             st.rerun(scope="fragment")
                     pos += 1
                 with action_cols[pos]:
-                    if st.button(" ", icon=":material/edit:", key=f"crud_edit_row_{entity}_{property_id}_{record_id}", help=f"Edit this {noun.lower()}", use_container_width=True):
+                    if st.button("Edit", icon=":material/edit:", key=f"crud_edit_row_{entity}_{property_id}_{record_id}", help=f"Edit this {noun.lower()}", use_container_width=True):
                         st.session_state[active_edit_key] = record_id
                         st.session_state.pop(active_delete_key, None)
                         st.rerun(scope="fragment")
                 with action_cols[pos + 1]:
-                    if st.button(" ", icon=":material/delete:", key=f"crud_delete_row_{entity}_{property_id}_{record_id}", help=f"Delete this {noun.lower()}", use_container_width=True):
+                    if st.button("Delete", icon=":material/delete:", key=f"crud_delete_row_{entity}_{property_id}_{record_id}", help=f"Delete this {noun.lower()}", use_container_width=True):
                         st.session_state[active_delete_key] = record_id
                         st.session_state.pop(active_edit_key, None)
                         st.rerun(scope="fragment")
@@ -2793,15 +2812,15 @@ def render_crud_entity(entity, title, property_id):
                         except Exception as exc:
                             st.error(f"Unable to open linked bill PDF: {exc}")
 
-    pager_cols = st.columns([1, 2, 1])
+    pager_cols = st.columns([4, 1.3, 1.1])
     with pager_cols[0]:
-        if st.button("← Previous", disabled=current_page <= 1, key=f"crud_prev_{entity}_{property_id}"):
+        st.markdown(f"<div style='padding:.45rem 0;color:#526A80'>Page <b>{current_page}</b> of <b>{total_pages}</b> · {total_rows} {html.escape(title.lower())}</div>", unsafe_allow_html=True)
+    with pager_cols[1]:
+        if st.button("← Previous", disabled=current_page <= 1, key=f"crud_prev_{entity}_{property_id}", use_container_width=True):
             st.session_state[page_key] = current_page - 1
             st.rerun(scope="fragment")
-    with pager_cols[1]:
-        st.markdown(f"<div style='text-align:center;padding:.45rem 0;color:#526A80'>Page <b>{current_page}</b> of <b>{total_pages}</b> · {total_rows} {html.escape(title.lower())}</div>", unsafe_allow_html=True)
     with pager_cols[2]:
-        if st.button("Next →", disabled=current_page >= total_pages, key=f"crud_next_{entity}_{property_id}"):
+        if st.button("Next →", disabled=current_page >= total_pages, key=f"crud_next_{entity}_{property_id}", use_container_width=True):
             st.session_state[page_key] = current_page + 1
             st.rerun(scope="fragment")
 
