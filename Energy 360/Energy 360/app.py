@@ -6154,6 +6154,12 @@ try:
             """<style>
             [data-testid="stMain"] [data-stale="true"],
             [data-testid="stMain"] .stale-element { display: none !important; }
+            /* Boxes, expanders and columns of the old page hold no fresh content, so hide them too. */
+            [data-testid="stMain"] [data-testid="stLayoutWrapper"]:not(:has([data-stale="false"])),
+            [data-testid="stMain"] [data-testid="stExpander"]:not(:has([data-stale="false"])),
+            [data-testid="stMain"] [data-testid="stHorizontalBlock"]:not(:has([data-stale="false"])),
+            [data-testid="stMain"] [data-testid="stForm"]:not(:has([data-stale="false"])),
+            [data-testid="stMain"] [data-testid="stTabs"]:not(:has([data-stale="false"])) { display: none !important; }
             .e360-page-loader { display:flex; align-items:center; gap:.7rem; margin:2.2rem 0; color:#17324D; font-weight:650; }
             .e360-page-loader i { width:22px; height:22px; border-radius:50%; border:3px solid #CFE6EE; border-top-color:#08AFC2;
                                    animation: e360spin .8s linear infinite; display:inline-block; }
