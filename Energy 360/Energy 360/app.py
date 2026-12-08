@@ -2497,12 +2497,12 @@ def render_crud_entity(entity, title, property_id):
       div[data-testid="stHorizontalBlock"]:has(.bill-grid-header) [data-testid="stElementContainer"] { width: 100% !important; margin: 0 !important; }
       .bill-grid-header {
         height: 46px; box-sizing: border-box; display: flex; align-items: center;
-        padding: 0 8px; color: #17324D; font-size: 11px; font-weight: 750;
-        letter-spacing: .02em; text-transform: uppercase; line-height: 1.15;
+        padding: 0 8px; color: #17324D; font-size: 10.5px; font-weight: 750;
+        letter-spacing: .01em; text-transform: uppercase; line-height: 1.15;
         white-space: normal; overflow: visible; word-break: normal;
       }
-      .bill-grid-header.right { text-align: right; }
-      .bill-grid-header.center { text-align: center; }
+      /* When a header wraps, keep its lines left-aligned with each other so the first letters line up. */
+      .bill-grid-header, .bill-grid-header.right, .bill-grid-header.center { text-align: left; }
       .bill-grid-header.right { justify-content: flex-end; }
       .bill-grid-header.center { justify-content: center; }
       .bill-grid-cell {
