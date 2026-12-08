@@ -4159,41 +4159,141 @@ def render_grid(start_d, end_d, state):
     show_df(meters, "Meter detail")
 
 
+@st.cache_data(ttl=900, show_spinner=False)
+def get_asset_register():
+    try:
+        q = data_client().qschema
+        df = data_client().query(f"""
+            SELECT a.*, p.property_name FROM {q}.dim_property_asset a
+            LEFT JOIN {q}.dim_property p ON a.property_id = p.property_id""")
+    except Exception:
+        return None
+    if df is None or df.empty:
+        return None
+    for c in ["expected_life_years", "condition_score", "replacement_cost"]:
+        df[c] = pd.to_numeric(df[c], errors="coerce")
+    df["install_date"] = pd.to_datetime(df["install_date"], errors="coerce")
+    age = (pd.Timestamp.today().normalize() - df["install_date"]).dt.days / 365.25
+    df["age_years"] = age.round(1)
+    df["remaining_life_years"] = (df["expected_life_years"] - age).round(1)
+    return df
+
+
+@st.cache_data(ttl=900, show_spinner=False)
+def get_asset_work_orders():
+    try:
+        q = data_client().qschema
+        df = data_client().query(f"""
+            SELECT w.*, a.asset_name, a.asset_type, p.property_name FROM {q}.fact_asset_maintenance w
+            LEFT JOIN {q}.dim_property_asset a ON w.asset_id = a.asset_id
+            LEFT JOIN {q}.dim_property p ON w.property_id = p.property_id""")
+    except Exception:
+        return None
+    if df is None or df.empty:
+        return None
+    for c in ["cost_amount", "downtime_hours"]:
+        df[c] = pd.to_numeric(df[c], errors="coerce")
+    for c in ["scheduled_date", "completed_date"]:
+        df[c] = pd.to_datetime(df[c], errors="coerce")
+    today = pd.Timestamp.today().normalize()
+    df["work_status"] = df["work_status"].fillna("Scheduled")
+    overdue = df["work_status"].eq("Scheduled") & (df["scheduled_date"] < today)
+    df["display_status"] = df["work_status"].where(~overdue, "Overdue")
+    return df
+
+
+def _render_asset_health(selected):
+    assets = get_asset_register()
+    orders = get_asset_work_orders()
+    if assets is None:
+        st.info("No equipment records are loaded. Run sql/asset_management_sample_data.sql or load your own equipment into dim_property_asset.")
+        return
+    if selected != "All Properties":
+        assets = assets[assets["property_name"].astype(str) == selected]
+        if orders is not None:
+            orders = orders[orders["property_name"].astype(str) == selected]
+    if assets.empty:
+        st.info("No equipment is registered for the selected property.")
+        return
+    today = pd.Timestamp.today().normalize()
+    attention = assets[assets["asset_status"].isin(["Needs Repair", "Replace Soon"])]
+    near_end = assets[assets["remaining_life_years"] <= 3]
+    overdue_n, spend12 = 0, 0.0
+    if orders is not None and not orders.empty:
+        overdue_n = int(orders["display_status"].eq("Overdue").sum())
+        done = orders[orders["work_status"].eq("Completed") & (orders["completed_date"] >= today - pd.Timedelta(days=365))]
+        spend12 = float(done["cost_amount"].sum())
+    metric_row([
+        ("Equipment", f"{len(assets):,}", "Chillers, boilers, transformers, elevators and other registered equipment"),
+        ("Needs Attention", f"{len(attention):,}", "Equipment that needs repair or is due to be replaced"),
+        ("Overdue Maintenance", f"{overdue_n:,}", "Scheduled work that has passed its date without being completed"),
+        ("Avg Condition", f"{assets['condition_score'].mean():,.0f} / 100", "Higher is better"),
+        ("Maintenance Spend (12 mo)", fmt_usd(spend12), "Completed work orders in the last 12 months"),
+        ("Replacement Due in 3 Yrs", f"{len(near_end):,}", f"Replacement value {fmt_usd(near_end['replacement_cost'].sum())}"),
+    ])
+    a, b = st.columns(2)
+    with a:
+        cond = (assets.groupby("asset_type", as_index=False)["condition_score"].mean()
+                .sort_values("condition_score"))
+        fig = px.bar(cond, x="condition_score", y="asset_type", orientation="h",
+                     title="Average condition by equipment type (0-100)", range_x=[0, 100],
+                     color="condition_score", color_continuous_scale=["#c62828", "#f9a825", "#2e7d32"],
+                     range_color=[30, 90])
+        fig.update_layout(coloraxis_showscale=False, yaxis_title="", xaxis_title="")
+        st.plotly_chart(fig, use_container_width=True, key="asset_condition_type")
+    with b:
+        stat = assets.groupby("asset_status", as_index=False).size()
+        colors = {"Operational": "#2e7d32", "Under Maintenance": "#f9a825", "Needs Repair": "#ef6c00", "Replace Soon": "#c62828"}
+        fig = px.pie(stat, names="asset_status", values="size", hole=.55, title="Equipment status",
+                     color="asset_status", color_discrete_map=colors)
+        st.plotly_chart(fig, use_container_width=True, key="asset_status_pie")
+    if orders is not None and not orders.empty:
+        c, d = st.columns(2)
+        with c:
+            wo = orders.groupby(["work_type", "display_status"], as_index=False).size()
+            fig = px.bar(wo, x="work_type", y="size", color="display_status", title="Work orders by type and status",
+                         color_discrete_map={"Completed": "#2e7d32", "In Progress": "#1565c0", "Scheduled": "#90a4ae", "Overdue": "#c62828"})
+            fig.update_layout(barmode="stack", legend_title_text="", xaxis_title="", yaxis_title="Work orders")
+            st.plotly_chart(fig, use_container_width=True, key="asset_wo_type")
+        with d:
+            done = orders[orders["work_status"].eq("Completed")].copy()
+            done["month"] = done["completed_date"].dt.to_period("M").dt.to_timestamp()
+            cost = done.groupby(["month", "work_type"], as_index=False)["cost_amount"].sum()
+            fig = px.bar(cost, x="month", y="cost_amount", color="work_type", title="Maintenance cost by month (USD)")
+            fig.update_layout(barmode="stack", legend_title_text="", xaxis_title="", yaxis_title="")
+            st.plotly_chart(format_plotly_numbers(fig), use_container_width=True, key="asset_cost_month")
+    st.markdown("### Needs attention")
+    watch = assets[(assets["asset_status"] != "Operational") | (assets["condition_score"] < 60)]
+    show_df(watch.sort_values("condition_score")[["property_name", "asset_name", "asset_type", "asset_status", "condition_score",
+            "criticality", "age_years", "remaining_life_years", "replacement_cost"]], "Equipment to repair or replace")
+    if orders is not None and not orders.empty:
+        st.markdown("### Maintenance schedule")
+        open_wo = orders[~orders["work_status"].eq("Completed")].sort_values("scheduled_date")
+        show_df(open_wo[["property_name", "asset_name", "work_type", "scheduled_date", "display_status", "vendor_name", "cost_amount", "notes"]]
+                .assign(scheduled_date=lambda x: x["scheduled_date"].dt.date), "Overdue and upcoming work")
+    st.markdown("### Replacement planning")
+    plan = assets.sort_values("remaining_life_years")[["property_name", "asset_name", "asset_type", "install_date", "expected_life_years",
+           "age_years", "remaining_life_years", "condition_score", "replacement_cost"]].copy()
+    plan["install_date"] = plan["install_date"].dt.date
+    show_df(plan, "Remaining life, shortest first")
+
+
 def render_assets(start_d, end_d, state):
-    page_heading("Asset Management", "Meters, utility accounts and contracts for each property.")
+    page_heading("Asset Management", "Equipment condition, maintenance and replacement planning for each property.")
     names = sorted(get_property_list()["property_name"].dropna().astype(str).unique())
     with _filter_columns("property")["property"]:
         selected = st.selectbox("Property", ["All Properties"] + names, key="assets_property")
+    _render_asset_health(selected)
     meters = get_property_meters_all().copy()
     accounts = get_property_accounts_all().copy()
-    contracts = get_all_contracts().copy()
     if selected != "All Properties":
         meters = meters[meters["property_name"].astype(str) == selected]
         accounts = accounts[accounts["property_name"].astype(str) == selected]
-        contracts = contracts[contracts["property_name"].astype(str) == selected]
-    if meters.empty and accounts.empty:
-        st.info("No meters or utility accounts match the selected property."); return
-    active_accounts = accounts["account_status"].astype(str).str.lower().eq("active").sum() if len(accounts) else 0
-    metric_row([
-        ("Meters", f"{meters['meter_id'].nunique():,}", None),
-        ("Utility Accounts", f"{accounts['utility_account_id'].nunique():,}", None),
-        ("Active Accounts", f"{int(active_accounts):,}", None),
-        ("Contracts", f"{contracts['contract_id'].nunique():,}" if "contract_id" in contracts.columns else "0", None),
-    ])
-    meters["meter_status"] = meters["meter_status"].fillna("Unspecified")
-    meters["meter_type"] = meters["meter_type"].fillna("Unspecified")
-    a, b = st.columns(2)
-    with a:
-        status = meters.groupby("meter_status", as_index=False).size()
-        fig = px.pie(status, names="meter_status", values="size", hole=.55, custom_data=["meter_status"],
-                     title="Meter status")
-        plotly_drilldown(fig, meters, "asset_status_detail", "meters by status", "meter_status")
-    with b:
-        by_type = meters.groupby("meter_type", as_index=False).size()
-        fig = px.bar(by_type, x="meter_type", y="size", custom_data=["meter_type"], title="Meters by type")
-        plotly_drilldown(fig, meters, "asset_type_detail", "meters by type", "meter_type")
-    show_df(meters, "Meter inventory")
-    show_df(accounts, "Utility accounts")
+    with st.expander("Meters and utility accounts"):
+        meters["meter_status"] = meters["meter_status"].fillna("Unspecified")
+        meters["meter_type"] = meters["meter_type"].fillna("Unspecified")
+        show_df(meters, "Meter inventory")
+        show_df(accounts, "Utility accounts")
 
 
 def _forecast_months(monthly, periods=6):
@@ -4256,39 +4356,139 @@ def render_forecasting(start_d, end_d, state):
     show_df(proj, "Six-month projection")
 
 
+@st.cache_data(ttl=900, show_spinner=False)
+def _get_sus_table(name):
+    try:
+        q = data_client().qschema
+        df = data_client().query(f"""
+            SELECT t.*, p.property_name FROM {q}.{name} t
+            LEFT JOIN {q}.dim_property p ON t.property_id = p.property_id""")
+    except Exception:
+        return None
+    return None if df is None or df.empty else df
+
+
+def get_sustainability_monthly():
+    df = _get_sus_table("fact_property_sustainability_monthly")
+    if df is None:
+        return None
+    df = df.copy()
+    df["month"] = pd.to_datetime(df["month_start_date"])
+    for c in ["renewable_electricity_pct", "waste_generated_kg", "waste_diverted_kg"]:
+        df[c] = pd.to_numeric(df[c], errors="coerce")
+    return df
+
+
 def render_sustainability(start_d, end_d, state):
-    page_heading("Sustainability", "Carbon emissions by property, commodity and month.")
+    page_heading("Sustainability", "Emissions against targets, renewable energy, waste and green certifications.")
     energy = _portfolio_energy("sus")
     if energy is None:
         return
+    prop = energy.attrs.get("property_filter", "All Properties")
     total_t = energy["emissions_tco2e"].sum()
     area = energy.drop_duplicates("property_id")["gross_area_sqft"].sum()
-    top = energy.groupby("commodity_name")["emissions_tco2e"].sum().sort_values(ascending=False)
+    green = _filter_site_data(get_sustainability_monthly(), energy)
+    goals = _get_sus_table("fact_property_sustainability_goal")
+    certs = _get_sus_table("fact_property_certification")
+    if prop != "All Properties":
+        if goals is not None: goals = goals[goals["property_name"].astype(str) == prop]
+        if certs is not None: certs = certs[certs["property_name"].astype(str) == prop]
+    renew = diverted = None
+    if green is not None and not green.empty:
+        w = green["waste_generated_kg"].sum()
+        diverted = green["waste_diverted_kg"].sum() / w * 100 if w else None
+        renew = green["renewable_electricity_pct"].mean()
+    star = None
+    if certs is not None:
+        sc = pd.to_numeric(certs.loc[certs["certification"].astype(str).eq("ENERGY STAR"), "score_value"], errors="coerce").dropna()
+        star = sc.mean() if len(sc) else None
     metric_row([
-        ("Carbon Emissions", f"{total_t:,.2f} tCO₂e", "Converted from recorded kg CO₂e"),
-        ("Emissions Intensity", f"{energy['emissions_kg_co2e'].sum() / area:,.2f} kg CO₂e/sq ft" if area and area > 0 else "—", "Emissions per gross square foot of the selected properties"),
-        ("Largest Source", str(top.index[0]) if len(top) and top.iloc[0] > 0 else "—", None),
-        ("Properties", f"{energy['property_name'].nunique():,}", None),
+        ("Carbon Emissions", f"{total_t:,.1f} tCO₂e", "Converted from recorded kg CO₂e"),
+        ("Emissions Intensity", f"{energy['emissions_kg_co2e'].sum() / area:,.2f} kg CO₂e/sq ft" if area and area > 0 else "—", None),
+        ("Renewable Electricity", f"{renew:,.1f}%" if renew is not None else "—", "Average share of electricity from renewable sources"),
+        ("Waste Diverted", f"{diverted:,.1f}%" if diverted is not None else "—", "Share of waste kept out of landfill (recycled or composted)"),
+        ("ENERGY STAR Score", f"{star:,.0f}" if star is not None else "—", "Average of certified properties (75+ is high performing)"),
     ])
     detail = _energy_detail(energy)
+    yearly = energy.assign(year=energy["month"].dt.year).groupby("year", as_index=False)["emissions_tco2e"].sum()
     a, b = st.columns(2)
     with a:
+        fig = go.Figure(go.Bar(x=yearly["year"].astype(str), y=yearly["emissions_tco2e"], name="Emissions", marker_color="#2e7d32"))
+        em_goal = None
+        if goals is not None:
+            g = goals[goals["metric"].astype(str).eq("Emissions reduction")]
+            if not g.empty:
+                em_goal = g.iloc[0]
+        if em_goal is not None and len(yearly) >= 2:
+            by = int(em_goal["baseline_year"]) if pd.notna(em_goal["baseline_year"]) else int(yearly["year"].min())
+            if by not in set(yearly["year"]):
+                by = int(yearly["year"].min())
+            base = float(yearly.loc[yearly["year"] == by, "emissions_tco2e"].iloc[0])
+            ty, red = int(em_goal["target_year"]), float(em_goal["target_value"])
+            path_years = list(range(by, ty + 1))
+            path = [base * (1 - red / 100 * (y - by) / max(ty - by, 1)) for y in path_years]
+            fig.add_trace(go.Scatter(x=[str(y) for y in path_years], y=path, mode="lines", name=f"Target path (-{red:.0f}% by {ty})",
+                                     line=dict(color="#c62828", dash="dash")))
+        fig.update_layout(title="Emissions by year against the reduction target (tCO₂e)", legend_title_text="", xaxis_title="")
+        st.plotly_chart(format_plotly_numbers(fig), use_container_width=True, key="sus_year_target")
+    with b:
+        if green is not None and not green.empty:
+            rm = green.groupby("month", as_index=False)["renewable_electricity_pct"].mean()
+            fig = px.line(rm, x="month", y="renewable_electricity_pct", markers=True, title="Renewable electricity share (%)")
+            fig.update_layout(yaxis_range=[0, 100], xaxis_title="", yaxis_title="")
+            st.plotly_chart(fig, use_container_width=True, key="sus_renew")
+        else:
+            st.info("No renewable electricity records are loaded. Run sql/sustainability_sample_data.sql.")
+    c, d = st.columns(2)
+    with c:
+        if green is not None and not green.empty:
+            wp = green.groupby("property_name", as_index=False)[["waste_generated_kg", "waste_diverted_kg"]].sum()
+            wp["Landfilled"] = wp["waste_generated_kg"] - wp["waste_diverted_kg"]
+            wp = wp.rename(columns={"waste_diverted_kg": "Diverted"})
+            fig = px.bar(wp, x="property_name", y=["Diverted", "Landfilled"], title="Waste diverted vs landfilled by property (kg)",
+                         color_discrete_map={"Diverted": "#2e7d32", "Landfilled": "#8d6e63"})
+            fig.update_layout(barmode="stack", legend_title_text="", xaxis_title="", yaxis_title="")
+            st.plotly_chart(format_plotly_numbers(fig), use_container_width=True, key="sus_waste")
+    with d:
         by_comm = energy.groupby("commodity_name", as_index=False)["emissions_tco2e"].sum()
         fig = px.bar(by_comm, x="commodity_name", y="emissions_tco2e", custom_data=["commodity_name"],
-                     title="Emissions by commodity (tCO₂e)")
+                     title="Emissions by energy source (tCO₂e)")
         plotly_drilldown(fig, detail, "sus_commodity_detail", "emissions by commodity", "commodity_name")
-    with b:
-        trend = energy.groupby("month", as_index=False)["emissions_tco2e"].sum()
-        trend["drill_month"] = trend["month"].dt.strftime("%Y-%m")
-        fig = px.line(trend, x="month", y="emissions_tco2e", markers=True, custom_data=["drill_month"],
-                      title="Emissions by month (tCO₂e)")
-        plotly_drilldown(fig, detail, "sus_month_detail", "emissions by month", "drill_month")
-    by_prop = (energy.groupby("property_name", as_index=False)["emissions_tco2e"].sum()
-               .sort_values("emissions_tco2e", ascending=False))
-    fig = px.bar(by_prop, x="property_name", y="emissions_tco2e", custom_data=["property_name"],
-                 title="Emissions by property (tCO₂e)")
-    plotly_drilldown(fig, detail, "sus_property_detail", "emissions by property", "property_name")
-    show_df(detail.drop(columns=["drill_month"]), "Emissions detail")
+    if goals is not None and not goals.empty:
+        st.markdown("### Sustainability goals")
+        rows = []
+        for _, g in goals.iterrows():
+            m = str(g["metric"])
+            cur = None
+            if m == "Renewable electricity" and green is not None and not green.empty:
+                cur = green.loc[green["property_name"] == g["property_name"], "renewable_electricity_pct"].tail(3).mean()
+            elif m == "Waste diversion" and green is not None and not green.empty:
+                gg = green[green["property_name"] == g["property_name"]].tail(3)
+                tot = gg["waste_generated_kg"].sum()
+                cur = gg["waste_diverted_kg"].sum() / tot * 100 if tot else None
+            elif m == "Emissions reduction":
+                e = get_prepared_energy()
+                e = e[e["property_name"] == g["property_name"]]
+                ye = e.assign(y=e["month"].dt.year).groupby("y")["emissions_tco2e"].sum()
+                if len(ye) >= 2:
+                    by = int(g["baseline_year"]) if pd.notna(g["baseline_year"]) and int(g["baseline_year"]) in ye.index else int(ye.index.min())
+                    last = int(ye.index[-2]) if ye.index[-1] == pd.Timestamp.today().year else int(ye.index[-1])
+                    cur = (1 - ye[last] / ye[by]) * 100 if ye[by] else None
+            tgt = float(g["target_value"])
+            rows.append({"Property": g["property_name"], "Goal": g["goal_name"], "Target": f"{tgt:,.0f}%",
+                         "Current": f"{cur:,.1f}%" if cur is not None and pd.notna(cur) else "—",
+                         "Target year": g["target_year"],
+                         "Progress": "On track" if cur is not None and pd.notna(cur) and cur >= tgt * 0.6 else ("Behind" if cur is not None and pd.notna(cur) else "No data")})
+        gt = pd.DataFrame(rows)
+        st.dataframe(gt.style.map(lambda v: "color:#c62828;font-weight:600" if v == "Behind" else ("color:#2e7d32;font-weight:600" if v == "On track" else ""), subset=["Progress"]),
+                     use_container_width=True, hide_index=True)
+    if certs is not None and not certs.empty:
+        st.markdown("### Green certifications")
+        ct = certs[["property_name", "certification", "level_or_score", "awarded_date", "expiry_date", "cert_status"]].copy()
+        st.dataframe(ct.style.map(lambda v: "color:#c62828;font-weight:600" if v == "Expiring Soon" else "", subset=["cert_status"]),
+                     use_container_width=True, hide_index=True)
+    with st.expander("Emissions detail by meter and period"):
+        show_df(detail.drop(columns=["drill_month"]), "Emissions detail")
 
 
 def render_costs(start_d, end_d, state):
