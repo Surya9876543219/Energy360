@@ -448,6 +448,9 @@ div[data-testid="stPopoverBody"]:has(.genie-header) > div { padding: 0 1rem 1rem
     display:flex; align-items:center; justify-content:center; font-size:1.6rem; }
 .genie-title { font-size:1.25rem; font-weight:850; line-height:1.15; }
 .genie-sub { font-size:.8rem; opacity:.9; margin-top:3px; }
+[data-testid="stLayoutWrapper"]:has(> div[class*="st-key-energy360_genie_controls"]) { position: sticky !important; top: 0; z-index: 20; }
+div[class*="st-key-energy360_genie_controls"] { background: #F5F9FD; margin: 0 -1rem 8px; padding: 10px 1rem 8px;
+    border-bottom: 1px solid #DCE6EF; box-shadow: 0 6px 10px -8px rgba(11,60,117,.35); }
 .genie-welcome { background:#FFFFFF; border:1px solid #DCE6EF; border-radius:14px; padding:12px 14px; margin-bottom:10px; color:#244A6B; font-size:.9rem; }
 .genie-hint { font-size:.74rem; font-weight:800; color:#526A80; text-transform:uppercase; letter-spacing:.6px; margin:8px 0 4px; }
 div[data-testid="stPopoverBody"]:has(.genie-header) [data-testid="stChatMessage"] {
@@ -6505,9 +6508,12 @@ def render_energy360_ai_assistant(page, start_d=None, end_d=None, state="All US"
                 st.session_state["energy360_ai_messages"] = []
                 st.session_state.pop("energy360_genie_conversation", None)
             # The question box sits at the top so the newest answer is always visible right below it.
-            with st.form("energy360_ai_chat_form", clear_on_submit=True):
-                question = st.text_input("Ask a question", placeholder="Type your question here...", label_visibility="collapsed")
-                submitted = st.form_submit_button("Send", use_container_width=True, icon=":material/send:")
+            with st.container(key="energy360_genie_controls"):
+                with st.form("energy360_ai_chat_form", clear_on_submit=True):
+                    question = st.text_input("Ask a question", placeholder="Type your question here...", label_visibility="collapsed")
+                    submitted = st.form_submit_button("Send", use_container_width=True, icon=":material/send:")
+                if use_genie and st.session_state["energy360_ai_messages"]:
+                    st.button("New conversation", key="energy360_genie_reset", icon=":material/add_comment:", on_click=_genie_reset)
             pending = None
             if not st.session_state["energy360_ai_messages"]:
                 st.markdown('<div class="genie-welcome">Hi! I can answer questions from your Energy 360 data. Pick a suggestion or type your own.</div>'
@@ -6520,8 +6526,6 @@ def render_energy360_ai_assistant(page, start_d=None, end_d=None, state="All US"
                 ]):
                     if st.button(sug, key=f"genie_sug_{i}", use_container_width=True, icon=":material/bolt:"):
                         pending = sug
-            elif use_genie:
-                st.button("New conversation", key="energy360_genie_reset", icon=":material/add_comment:", on_click=_genie_reset)
             if pending:
                 question, submitted = pending, True
             if submitted and question.strip():
