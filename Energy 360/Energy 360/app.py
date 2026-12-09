@@ -423,25 +423,24 @@ div[class*="st-key-energy360_ai_launcher"] {
     position: fixed !important; right: 24px !important; bottom: 22px !important;
     width: auto !important; z-index: 1000500 !important; margin: 0 !important; padding: 0 !important;
 }
-div[class*="st-key-energy360_ai_launcher"] [data-testid="stPopoverButton"] {
+div[class*="st-key-energy360_genie_open_btn"] button {
     background: linear-gradient(135deg,#0B3C75 0%,#1E7FD0 55%,#08AFC2 100%) !important; color: #FFFFFF !important;
     border: 0 !important; border-radius: 999px !important;
     min-height: 52px !important; padding: .5rem 1.35rem !important;
     box-shadow: 0 8px 24px rgba(11,60,117,.38) !important; font-weight: 800 !important; font-size: 1rem !important;
     letter-spacing: .2px; animation: genie-pulse 2.8s ease-out infinite;
 }
-div[class*="st-key-energy360_ai_launcher"] [data-testid="stPopoverButton"] * { color: #FFFFFF !important; }
-div[class*="st-key-energy360_ai_launcher"] [data-testid="stPopoverButton"]:hover {
+div[class*="st-key-energy360_genie_open_btn"] button * { color: #FFFFFF !important; }
+div[class*="st-key-energy360_genie_open_btn"] button:hover {
     filter: brightness(1.08); transform: translateY(-2px); box-shadow: 0 12px 28px rgba(11,60,117,.45) !important;
 }
 @keyframes genie-pulse { 0%{box-shadow:0 8px 24px rgba(11,60,117,.38),0 0 0 0 rgba(8,175,194,.55)} 70%{box-shadow:0 8px 24px rgba(11,60,117,.38),0 0 0 16px rgba(8,175,194,0)} 100%{box-shadow:0 8px 24px rgba(11,60,117,.38),0 0 0 0 rgba(8,175,194,0)} }
 /* Genie chat window */
-div[data-testid="stPopoverBody"]:has(.genie-header) {
-    width: min(470px, 94vw) !important; max-height: calc(100vh - 100px) !important; padding: 0 !important;
+div[class*="st-key-energy360_genie_panel"] {
+    width: min(470px, 94vw) !important; max-height: calc(100vh - 48px) !important; padding: 0 1rem 1rem !important;
     border-radius: 20px !important; border: 1px solid #CFE2F5 !important; overflow-y: auto !important; overflow-x: hidden !important;
     box-shadow: 0 24px 60px rgba(11,60,117,.30) !important; background: #F5F9FD !important;
 }
-div[data-testid="stPopoverBody"]:has(.genie-header) > div { padding: 0 1rem 1rem !important; }
 .genie-header { margin: 0 -1rem 12px; padding: 18px 20px 16px; color: #fff; border-radius: 20px 20px 0 0;
     background: linear-gradient(135deg,#0B3C75 0%,#1E7FD0 60%,#08AFC2 100%); display:flex; gap:13px; align-items:center; }
 .genie-avatar { width:46px; height:46px; min-width:46px; border-radius:14px; background:rgba(255,255,255,.18);
@@ -455,26 +454,32 @@ div[class*="st-key-energy360_genie_msgs"] { border-top: 1px solid #DCE6EF; paddi
 .genie-dots span { display:inline-block; width:7px; height:7px; margin-right:3px; border-radius:50%; background:#1E7FD0; animation: genie-bounce 1.2s infinite ease-in-out; }
 .genie-dots span:nth-child(2){animation-delay:.15s} .genie-dots span:nth-child(3){animation-delay:.3s}
 @keyframes genie-bounce { 0%,80%,100%{transform:scale(.5);opacity:.4} 40%{transform:scale(1);opacity:1} }
+[data-testid="stLayoutWrapper"]:has(> div[class*="st-key-energy360_genie_close"]) { position: sticky !important; top: 0; z-index: 30; height: 0; margin: 0 -1rem -1rem; overflow: visible; }
+div[class*="st-key-energy360_genie_close"] { display: flex; justify-content: flex-end; padding: 14px 14px 0 0; height: 0; overflow: visible; width: 100% !important; }
+div[class*="st-key-energy360_genie_close"] button { width: 34px; height: 34px; min-height: 34px !important;
+    padding: 0 !important; border-radius: 50% !important; background: rgba(255,255,255,.25) !important; border: 0 !important; color: #fff !important; justify-content:center; }
+div[class*="st-key-energy360_genie_close"] button:hover { background: rgba(255,255,255,.45) !important; }
+div[class*="st-key-energy360_genie_close"] button * { color: #fff !important; }
 .genie-welcome { background:#FFFFFF; border:1px solid #DCE6EF; border-radius:14px; padding:12px 14px; margin-bottom:10px; color:#244A6B; font-size:.9rem; }
 .genie-hint { font-size:.74rem; font-weight:800; color:#526A80; text-transform:uppercase; letter-spacing:.6px; margin:8px 0 4px; }
-div[data-testid="stPopoverBody"]:has(.genie-header) [data-testid="stChatMessage"] {
+div[class*="st-key-energy360_genie_panel"] [data-testid="stChatMessage"] {
     background:#FFFFFF; border:1px solid #DCE6EF; border-radius:14px; padding:.65rem .8rem; margin-bottom:8px; box-shadow:0 2px 8px rgba(22,55,82,.05); }
-div[data-testid="stPopoverBody"]:has(.genie-header) [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) { background:#E8F2FC; border-color:#BFD9F2; }
-div[data-testid="stPopoverBody"]:has(.genie-header) .stButton > button {
+div[class*="st-key-energy360_genie_panel"] [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) { background:#E8F2FC; border-color:#BFD9F2; }
+div[class*="st-key-energy360_genie_panel"] .stButton > button {
     border-radius: 999px !important; border:1px solid #BFD9F2 !important; background:#FFFFFF !important; color:#0B3C75 !important;
     font-weight:650 !important; font-size:.84rem !important; text-align:left; justify-content:flex-start; min-height:38px; }
-div[data-testid="stPopoverBody"]:has(.genie-header) .stButton > button:hover { background:#E8F2FC !important; border-color:#1E7FD0 !important; }
-div[data-testid="stPopoverBody"]:has(.genie-header) [data-testid="stForm"] { border:0 !important; padding:0 !important; background:transparent !important; }
-div[data-testid="stPopoverBody"]:has(.genie-header) [data-testid="stForm"] [data-baseweb="input"],
-div[data-testid="stPopoverBody"]:has(.genie-header) [data-testid="stForm"] [data-baseweb="base-input"] { border-radius: 999px !important; background:#fff !important; border:0 !important; }
-div[data-testid="stPopoverBody"]:has(.genie-header) [data-testid="stForm"] [data-baseweb="input"] { border:1.5px solid #BFD9F2 !important; }
-div[data-testid="stPopoverBody"]:has(.genie-header) [data-testid="stForm"] input { padding-left:1.1rem !important; }
-div[data-testid="stPopoverBody"]:has(.genie-header) [data-testid="stFormSubmitButton"] > button {
+div[class*="st-key-energy360_genie_panel"] .stButton > button:hover { background:#E8F2FC !important; border-color:#1E7FD0 !important; }
+div[class*="st-key-energy360_genie_panel"] [data-testid="stForm"] { border:0 !important; padding:0 !important; background:transparent !important; }
+div[class*="st-key-energy360_genie_panel"] [data-testid="stForm"] [data-baseweb="input"],
+div[class*="st-key-energy360_genie_panel"] [data-testid="stForm"] [data-baseweb="base-input"] { border-radius: 999px !important; background:#fff !important; border:0 !important; }
+div[class*="st-key-energy360_genie_panel"] [data-testid="stForm"] [data-baseweb="input"] { border:1.5px solid #BFD9F2 !important; }
+div[class*="st-key-energy360_genie_panel"] [data-testid="stForm"] input { padding-left:1.1rem !important; }
+div[class*="st-key-energy360_genie_panel"] [data-testid="stFormSubmitButton"] > button {
     background: linear-gradient(135deg,#0B3C75,#1E7FD0) !important; color:#fff !important; border:0 !important; justify-content:center; font-weight:800 !important; }
 /* The text box already submits with Enter; hide the hint that overlapped the placeholder. */
 div[class*="st-key-energy360_ai_launcher"] [data-testid="InputInstructions"],
-div[data-testid="stPopoverBody"] [data-testid="InputInstructions"] { display: none !important; }
-div[data-testid="stPopoverBody"] [data-testid="stTextInput"] input { padding-right: .75rem !important; }
+div[class*="st-key-energy360_genie_panel"] [data-testid="InputInstructions"] { display: none !important; }
+div[class*="st-key-energy360_genie_panel"] [data-testid="stTextInput"] input { padding-right: .75rem !important; }
 
 @media(max-width:1050px){.metric-value{font-size:1.08rem}.hero-title{font-size:1.6rem}.hero-banner:after{width:42%}}
 
@@ -6500,9 +6505,21 @@ def render_energy360_ai_assistant(page, start_d=None, end_d=None, state="All US"
     if "energy360_ai_messages" not in st.session_state:
         st.session_state["energy360_ai_messages"] = []
     use_genie = bool(_genie_space_id())
+    _name = "Genie" if use_genie else "AI Assistant"
+    def _set_genie_open(flag):
+        st.session_state["energy360_genie_open"] = flag
+    if not st.session_state.get("energy360_genie_open", False):
+        # Closed: only the floating button shows.
+        with st.container(key="energy360_ai_launcher"):
+            with st.container(key="energy360_genie_open_btn"):
+                st.button("Ask Genie" if use_genie else "AI Assistant", icon=":material/smart_toy:",
+                          help="Ask questions about Energy 360", on_click=_set_genie_open, args=(True,))
+        return
+    # Open: the chat window replaces the button and has its own close (X) button.
     with st.container(key="energy360_ai_launcher"):
-        with st.popover("Ask Genie" if use_genie else "AI Assistant", icon=":material/smart_toy:", help="Ask questions about Energy 360"):
-            _name = "Genie" if use_genie else "AI Assistant"
+        with st.container(key="energy360_genie_panel"):
+            with st.container(key="energy360_genie_close"):
+                st.button("", icon=":material/close:", key="energy360_genie_close_btn", help="Close", on_click=_set_genie_open, args=(False,))
             st.markdown(
                 f'<div class="genie-header"><div class="genie-avatar">&#10024;</div><div>'
                 f'<div class="genie-title">Ask {_name}</div>'
