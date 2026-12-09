@@ -447,8 +447,10 @@ div[class*="st-key-energy360_genie_panel"] {
     display:flex; align-items:center; justify-content:center; font-size:1.6rem; }
 .genie-title { font-size:1.25rem; font-weight:850; line-height:1.15; }
 .genie-sub { font-size:.8rem; opacity:.9; margin-top:3px; }
-div[class*="st-key-energy360_genie_controls"] { background: #F5F9FD; margin: 0 0 6px; padding: 0 0 4px; }
-div[class*="st-key-energy360_genie_msgs"] { border-top: 1px solid #DCE6EF; padding-top: 10px; }
+[data-testid="stLayoutWrapper"]:has(> div[class*="st-key-energy360_genie_controls"]) { position: sticky !important; top: 0; z-index: 25; margin: 0 -1rem; width: calc(100% + 2rem) !important; }
+div[class*="st-key-energy360_genie_controls"] { background: #F5F9FD; padding: 10px 1rem 8px; gap: .5rem;
+    border-bottom: 1px solid #DCE6EF; box-shadow: 0 8px 12px -8px rgba(11,60,117,.35); }
+div[class*="st-key-energy360_genie_msgs"] { padding-top: 4px; }
 .genie-thinking { display:flex; align-items:center; gap:10px; padding:10px 14px; margin:2px 0 6px; border-radius:12px;
     background:linear-gradient(90deg,#E8F2FC,#E4F7FA); color:#0B3C75; font-weight:700; font-size:.9rem; border:1px solid #BFD9F2; }
 .genie-dots span { display:inline-block; width:7px; height:7px; margin-right:3px; border-radius:50%; background:#1E7FD0; animation: genie-bounce 1.2s infinite ease-in-out; }
