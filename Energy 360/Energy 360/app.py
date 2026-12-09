@@ -6501,11 +6501,13 @@ def render_energy360_ai_assistant(page, start_d=None, end_d=None, state="All US"
                 f'<div class="genie-title">Ask {_name}</div>'
                 f'<div class="genie-sub">Ask about energy cost, usage, bills, compliance or assets in plain English</div></div></div>',
                 unsafe_allow_html=True)
-            if use_genie and st.session_state["energy360_ai_messages"]:
-                if st.button("New conversation", key="energy360_genie_reset", icon=":material/add_comment:"):
-                    st.session_state["energy360_ai_messages"] = []
-                    st.session_state.pop("energy360_genie_conversation", None)
-                    st.rerun()
+            def _genie_reset():
+                st.session_state["energy360_ai_messages"] = []
+                st.session_state.pop("energy360_genie_conversation", None)
+            # The question box sits at the top so the newest answer is always visible right below it.
+            with st.form("energy360_ai_chat_form", clear_on_submit=True):
+                question = st.text_input("Ask a question", placeholder="Type your question here...", label_visibility="collapsed")
+                submitted = st.form_submit_button("Send", use_container_width=True, icon=":material/send:")
             pending = None
             if not st.session_state["energy360_ai_messages"]:
                 st.markdown('<div class="genie-welcome">Hi! I can answer questions from your Energy 360 data. Pick a suggestion or type your own.</div>'
@@ -6518,27 +6520,8 @@ def render_energy360_ai_assistant(page, start_d=None, end_d=None, state="All US"
                 ]):
                     if st.button(sug, key=f"genie_sug_{i}", use_container_width=True, icon=":material/bolt:"):
                         pending = sug
-            visible_messages = st.session_state["energy360_ai_messages"][-12:]
-            for idx, item in enumerate(visible_messages):
-                with st.chat_message(item.get("role", "assistant")):
-                    st.markdown(item.get("content", ""))
-                    if item.get("table") is not None and len(item["table"]):
-                        st.dataframe(item["table"], use_container_width=True, hide_index=True)
-                    if item.get("sql"):
-                        with st.expander("SQL used"):
-                            st.code(item["sql"], language="sql")
-                    if item.get("role") == "assistant" and item.get("route_to") and item.get("route_to") != page:
-                        target = item["route_to"]
-                        st.button(
-                            f"Go to {target}",
-                            key=f"energy360_ai_route_{idx}_{target}",
-                            on_click=_choose_page,
-                            args=(target,),
-                            use_container_width=True,
-                        )
-            with st.form("energy360_ai_chat_form", clear_on_submit=True):
-                question = st.text_input("Ask a question", placeholder="Type your question here...", label_visibility="collapsed")
-                submitted = st.form_submit_button("Send", use_container_width=True, icon=":material/send:")
+            elif use_genie:
+                st.button("New conversation", key="energy360_genie_reset", icon=":material/add_comment:", on_click=_genie_reset)
             if pending:
                 question, submitted = pending, True
             if submitted and question.strip():
@@ -6549,7 +6532,8 @@ def render_energy360_ai_assistant(page, start_d=None, end_d=None, state="All US"
                         with st.spinner("Genie is thinking..."):
                             result = _ask_energy360_genie(question.strip())
                     else:
-                        result = _ask_energy360_ai(page, question.strip(), history, start_d, end_d, state)
+                        with st.spinner("Thinking..."):
+                            result = _ask_energy360_ai(page, question.strip(), history, start_d, end_d, state)
                     st.session_state["energy360_ai_messages"].append({
                         "role": "assistant", "content": result["answer"], "route_to": result["route_to"],
                         "sql": result.get("sql", ""), "table": result.get("table")
@@ -6562,6 +6546,32 @@ def render_energy360_ai_assistant(page, start_d=None, end_d=None, state="All US"
                         "role": "assistant", "content": "I couldn't reach the AI service. " + str(exc)
                     })
                 st.rerun(scope="fragment")
+            # Newest question and answer first, older ones below.
+            msgs = st.session_state["energy360_ai_messages"][-12:]
+            pairs, i = [], 0
+            while i < len(msgs):
+                if msgs[i].get("role") == "user" and i + 1 < len(msgs) and msgs[i + 1].get("role") != "user":
+                    pairs.append([(i, msgs[i]), (i + 1, msgs[i + 1])]); i += 2
+                else:
+                    pairs.append([(i, msgs[i])]); i += 1
+            for pair in reversed(pairs):
+                for idx, item in pair:
+                    with st.chat_message(item.get("role", "assistant")):
+                        st.markdown(item.get("content", ""))
+                        if item.get("table") is not None and len(item["table"]):
+                            st.dataframe(item["table"], use_container_width=True, hide_index=True)
+                        if item.get("sql"):
+                            with st.expander("SQL used"):
+                                st.code(item["sql"], language="sql")
+                        if item.get("role") == "assistant" and item.get("route_to") and item.get("route_to") != page:
+                            target = item["route_to"]
+                            st.button(
+                                f"Go to {target}",
+                                key=f"energy360_ai_route_{idx}_{target}",
+                                on_click=_choose_page,
+                                args=(target,),
+                                use_container_width=True,
+                            )
 
 
 # ------------------------- App entry -------------------------
