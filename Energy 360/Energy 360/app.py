@@ -437,8 +437,8 @@ div[class*="st-key-energy360_ai_launcher"] [data-testid="stPopoverButton"]:hover
 @keyframes genie-pulse { 0%{box-shadow:0 8px 24px rgba(11,60,117,.38),0 0 0 0 rgba(8,175,194,.55)} 70%{box-shadow:0 8px 24px rgba(11,60,117,.38),0 0 0 16px rgba(8,175,194,0)} 100%{box-shadow:0 8px 24px rgba(11,60,117,.38),0 0 0 0 rgba(8,175,194,0)} }
 /* Genie chat window */
 div[data-testid="stPopoverBody"]:has(.genie-header) {
-    width: min(470px, 94vw) !important; max-height: 78vh !important; padding: 0 !important;
-    border-radius: 20px !important; border: 1px solid #CFE2F5 !important; overflow-y: auto !important;
+    width: min(470px, 94vw) !important; max-height: 92vh !important; padding: 0 !important;
+    border-radius: 20px !important; border: 1px solid #CFE2F5 !important; overflow: hidden !important;
     box-shadow: 0 24px 60px rgba(11,60,117,.30) !important; background: #F5F9FD !important;
 }
 div[data-testid="stPopoverBody"]:has(.genie-header) > div { padding: 0 1rem 1rem !important; }
@@ -448,9 +448,14 @@ div[data-testid="stPopoverBody"]:has(.genie-header) > div { padding: 0 1rem 1rem
     display:flex; align-items:center; justify-content:center; font-size:1.6rem; }
 .genie-title { font-size:1.25rem; font-weight:850; line-height:1.15; }
 .genie-sub { font-size:.8rem; opacity:.9; margin-top:3px; }
-[data-testid="stLayoutWrapper"]:has(> div[class*="st-key-energy360_genie_controls"]) { position: sticky !important; top: 0; z-index: 20; }
-div[class*="st-key-energy360_genie_controls"] { background: #F5F9FD; margin: 0 -1rem 8px; padding: 10px 1rem 8px;
-    border-bottom: 1px solid #DCE6EF; box-shadow: 0 6px 10px -8px rgba(11,60,117,.35); }
+div[class*="st-key-energy360_genie_controls"] { background: #F5F9FD; margin: 0 0 6px; padding: 0 0 4px; }
+div[class*="st-key-energy360_genie_msgs"] { height: clamp(220px, calc(100vh - 470px), 520px) !important; overflow-y: auto !important;
+    padding-right: 6px; border-top: 1px solid #DCE6EF; padding-top: 10px; }
+.genie-thinking { display:flex; align-items:center; gap:10px; padding:10px 14px; margin:2px 0 6px; border-radius:12px;
+    background:linear-gradient(90deg,#E8F2FC,#E4F7FA); color:#0B3C75; font-weight:700; font-size:.9rem; border:1px solid #BFD9F2; }
+.genie-dots span { display:inline-block; width:7px; height:7px; margin-right:3px; border-radius:50%; background:#1E7FD0; animation: genie-bounce 1.2s infinite ease-in-out; }
+.genie-dots span:nth-child(2){animation-delay:.15s} .genie-dots span:nth-child(3){animation-delay:.3s}
+@keyframes genie-bounce { 0%,80%,100%{transform:scale(.5);opacity:.4} 40%{transform:scale(1);opacity:1} }
 .genie-welcome { background:#FFFFFF; border:1px solid #DCE6EF; border-radius:14px; padding:12px 14px; margin-bottom:10px; color:#244A6B; font-size:.9rem; }
 .genie-hint { font-size:.74rem; font-weight:800; color:#526A80; text-transform:uppercase; letter-spacing:.6px; margin:8px 0 4px; }
 div[data-testid="stPopoverBody"]:has(.genie-header) [data-testid="stChatMessage"] {
@@ -6514,30 +6519,34 @@ def render_energy360_ai_assistant(page, start_d=None, end_d=None, state="All US"
                     submitted = st.form_submit_button("Send", use_container_width=True, icon=":material/send:")
                 if use_genie and st.session_state["energy360_ai_messages"]:
                     st.button("New conversation", key="energy360_genie_reset", icon=":material/add_comment:", on_click=_genie_reset)
+            status_slot = st.empty()  # "thinking" banner shows here, right under the question box
+            msgs_box = st.container(key="energy360_genie_msgs", height=380, border=False)
             pending = None
             if not st.session_state["energy360_ai_messages"]:
-                st.markdown('<div class="genie-welcome">Hi! I can answer questions from your Energy 360 data. Pick a suggestion or type your own.</div>'
-                            '<div class="genie-hint">Try asking</div>', unsafe_allow_html=True)
-                for i, sug in enumerate([
-                    "Which property has the highest energy cost?",
-                    "Show monthly electricity usage for the last 12 months",
-                    "Which bills are overdue or unpaid?",
-                    "What are the top 5 vendors by spend?",
-                ]):
-                    if st.button(sug, key=f"genie_sug_{i}", use_container_width=True, icon=":material/bolt:"):
-                        pending = sug
+                with msgs_box:
+                    st.markdown('<div class="genie-welcome">Hi! I can answer questions from your Energy 360 data. Pick a suggestion or type your own.</div>'
+                                '<div class="genie-hint">Try asking</div>', unsafe_allow_html=True)
+                    for i, sug in enumerate([
+                        "Which property has the highest energy cost?",
+                        "Show monthly electricity usage for the last 12 months",
+                        "Which bills are overdue or unpaid?",
+                        "What are the top 5 vendors by spend?",
+                    ]):
+                        if st.button(sug, key=f"genie_sug_{i}", use_container_width=True, icon=":material/bolt:"):
+                            pending = sug
             if pending:
                 question, submitted = pending, True
             if submitted and question.strip():
                 history = st.session_state["energy360_ai_messages"][-8:]
                 st.session_state["energy360_ai_messages"].append({"role": "user", "content": question.strip()})
+                status_slot.markdown(
+                    f'<div class="genie-thinking"><span class="genie-dots"><span></span><span></span><span></span></span>'
+                    f'{_name} is working on your question...</div>', unsafe_allow_html=True)
                 try:
                     if use_genie:
-                        with st.spinner("Genie is thinking..."):
-                            result = _ask_energy360_genie(question.strip())
+                        result = _ask_energy360_genie(question.strip())
                     else:
-                        with st.spinner("Thinking..."):
-                            result = _ask_energy360_ai(page, question.strip(), history, start_d, end_d, state)
+                        result = _ask_energy360_ai(page, question.strip(), history, start_d, end_d, state)
                     st.session_state["energy360_ai_messages"].append({
                         "role": "assistant", "content": result["answer"], "route_to": result["route_to"],
                         "sql": result.get("sql", ""), "table": result.get("table")
@@ -6550,7 +6559,7 @@ def render_energy360_ai_assistant(page, start_d=None, end_d=None, state="All US"
                         "role": "assistant", "content": "I couldn't reach the AI service. " + str(exc)
                     })
                 st.rerun(scope="fragment")
-            # Newest question and answer first, older ones below.
+            # Newest question and answer first, older ones below. Only this area scrolls.
             msgs = st.session_state["energy360_ai_messages"][-12:]
             pairs, i = [], 0
             while i < len(msgs):
@@ -6558,24 +6567,25 @@ def render_energy360_ai_assistant(page, start_d=None, end_d=None, state="All US"
                     pairs.append([(i, msgs[i]), (i + 1, msgs[i + 1])]); i += 2
                 else:
                     pairs.append([(i, msgs[i])]); i += 1
-            for pair in reversed(pairs):
-                for idx, item in pair:
-                    with st.chat_message(item.get("role", "assistant")):
-                        st.markdown(item.get("content", ""))
-                        if item.get("table") is not None and len(item["table"]):
-                            st.dataframe(item["table"], use_container_width=True, hide_index=True)
-                        if item.get("sql"):
-                            with st.expander("SQL used"):
-                                st.code(item["sql"], language="sql")
-                        if item.get("role") == "assistant" and item.get("route_to") and item.get("route_to") != page:
-                            target = item["route_to"]
-                            st.button(
-                                f"Go to {target}",
-                                key=f"energy360_ai_route_{idx}_{target}",
-                                on_click=_choose_page,
-                                args=(target,),
-                                use_container_width=True,
-                            )
+            with msgs_box:
+                for pair in reversed(pairs):
+                    for idx, item in pair:
+                        with st.chat_message(item.get("role", "assistant")):
+                            st.markdown(item.get("content", ""))
+                            if item.get("table") is not None and len(item["table"]):
+                                st.dataframe(item["table"], use_container_width=True, hide_index=True)
+                            if item.get("sql"):
+                                with st.expander("SQL used"):
+                                    st.code(item["sql"], language="sql")
+                            if item.get("role") == "assistant" and item.get("route_to") and item.get("route_to") != page:
+                                target = item["route_to"]
+                                st.button(
+                                    f"Go to {target}",
+                                    key=f"energy360_ai_route_{idx}_{target}",
+                                    on_click=_choose_page,
+                                    args=(target,),
+                                    use_container_width=True,
+                                )
 
 
 # ------------------------- App entry -------------------------
