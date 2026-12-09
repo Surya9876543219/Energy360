@@ -1587,6 +1587,32 @@ def _find_existing_bill(property_id, account_id, bill_number):
             "total_amount": "" if pd.isna(row.get("total_amount")) else str(row.get("total_amount"))}
 
 
+def _move_to_bulk_uploaded(client, source_path, raw, digest):
+    """After a bill is saved, move its PDF from the BulkUpload folder to the matching BulkUploaded folder.
+
+    Only files that sit under a folder named BulkUpload are moved; the sub-folder layout is kept.
+    Returns "" when nothing needed moving or the move worked, otherwise a short problem message."""
+    parts = str(source_path or "").split("/")
+    index = next((i for i, part in enumerate(parts[:-1]) if part.lower() == "bulkupload"), None)
+    if index is None:
+        return ""
+    parts[index] = "BulkUploaded"
+    target = "/".join(parts)
+    try:
+        client.files.create_directory(directory_path=target.rsplit("/", 1)[0])
+        try:
+            client.files.get_metadata(file_path=target)
+            parts[-1] = f"{digest[:8]}_{parts[-1]}"  # a different file already has this name there
+            target = "/".join(parts)
+        except Exception:
+            pass
+        client.files.upload(file_path=target, contents=io.BytesIO(raw), overwrite=False, use_parallel=False)
+        client.files.delete(file_path=source_path)
+        return ""
+    except Exception as exc:
+        return f"Saved, but the PDF could not be moved to BulkUploaded: {exc}"
+
+
 def _bulk_save_bills(items, catalog, overwrite_ids=frozenset()):
     """File each selected PDF under its property, then load the bill and its meter line. Returns a result row per file."""
     results, seen = [], set()
@@ -1646,7 +1672,10 @@ def _bulk_save_bills(items, catalog, overwrite_ids=frozenset()):
                 line = {k: v for k, v in line.items() if k in line_columns}
                 if "energy_bill_id" in line and "meter_id" in line:
                     _save_bill_line(bill_id, line, sel["meter_id"], bool(existing))
-            results.append({"id": item["id"], "File": label, "Result": "Overwritten" if existing else "Saved", "Detail": ""})
+            # Only bills that were actually saved get their PDF moved out of BulkUpload.
+            move_problem = _move_to_bulk_uploaded(client, item.get("source"), item["raw"], item["hash"])
+            results.append({"id": item["id"], "File": label, "Result": "Overwritten" if existing else "Saved",
+                            "Detail": move_problem or ("Moved to BulkUploaded" if "bulkupload" in str(item.get("source") or "").lower().split("/") else "")})
         except _DuplicateSkipped as exc:
             results.append({"id": item["id"], "File": label, "Result": "Skipped", "Detail": str(exc)})
         except Exception as exc:
