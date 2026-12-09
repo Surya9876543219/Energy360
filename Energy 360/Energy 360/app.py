@@ -441,7 +441,7 @@ div[class*="st-key-energy360_genie_panel"] {
     border-radius: 20px !important; border: 1px solid #CFE2F5 !important; overflow-y: auto !important; overflow-x: hidden !important;
     box-shadow: 0 24px 60px rgba(11,60,117,.30) !important; background: #F5F9FD !important;
 }
-.genie-header { margin: 0 -1rem 12px; padding: 18px 20px 16px; color: #fff; border-radius: 20px 20px 0 0;
+.genie-header { margin: 0 -1rem 12px; padding: 18px 64px 16px 20px; color: #fff; border-radius: 20px 20px 0 0;
     background: linear-gradient(135deg,#0B3C75 0%,#1E7FD0 60%,#08AFC2 100%); display:flex; gap:13px; align-items:center; }
 .genie-avatar { width:46px; height:46px; min-width:46px; border-radius:14px; background:rgba(255,255,255,.18);
     display:flex; align-items:center; justify-content:center; font-size:1.6rem; }
@@ -454,12 +454,15 @@ div[class*="st-key-energy360_genie_msgs"] { border-top: 1px solid #DCE6EF; paddi
 .genie-dots span { display:inline-block; width:7px; height:7px; margin-right:3px; border-radius:50%; background:#1E7FD0; animation: genie-bounce 1.2s infinite ease-in-out; }
 .genie-dots span:nth-child(2){animation-delay:.15s} .genie-dots span:nth-child(3){animation-delay:.3s}
 @keyframes genie-bounce { 0%,80%,100%{transform:scale(.5);opacity:.4} 40%{transform:scale(1);opacity:1} }
-[data-testid="stLayoutWrapper"]:has(> div[class*="st-key-energy360_genie_close"]) { position: sticky !important; top: 0; z-index: 30; height: 0; margin: 0 -1rem -1rem; overflow: visible; }
-div[class*="st-key-energy360_genie_close"] { display: flex; justify-content: flex-end; padding: 14px 14px 0 0; height: 0; overflow: visible; width: 100% !important; }
-div[class*="st-key-energy360_genie_close"] button { width: 34px; height: 34px; min-height: 34px !important;
-    padding: 0 !important; border-radius: 50% !important; background: rgba(255,255,255,.25) !important; border: 0 !important; color: #fff !important; justify-content:center; }
-div[class*="st-key-energy360_genie_close"] button:hover { background: rgba(255,255,255,.45) !important; }
-div[class*="st-key-energy360_genie_close"] button * { color: #fff !important; }
+div[class*="st-key-energy360_genie_panel"] { position: relative !important; }
+[data-testid="stLayoutWrapper"]:has(> div[class*="st-key-energy360_genie_close"]) { position: static !important; height: 0; margin: 0 0 -1rem; }
+div[class*="st-key-energy360_genie_close"] { position: absolute !important; top: 12px; right: 14px; width: auto !important; height: auto; z-index: 30; padding: 0; }
+div[class*="st-key-energy360_genie_close"] button { width: 36px !important; min-width: 36px !important; height: 36px !important; min-height: 36px !important; max-width: 36px;
+    padding: 0 !important; border-radius: 999px !important; background: rgba(255,255,255,.95) !important; border: 0 !important;
+    box-shadow: 0 2px 8px rgba(0,0,0,.18); display:flex; align-items:center; justify-content:center; }
+div[class*="st-key-energy360_genie_close"] button, div[class*="st-key-energy360_genie_close"] button * { color: #0B3C75 !important; }
+div[class*="st-key-energy360_genie_close"] button:hover { background: #FFFFFF !important; transform: scale(1.08); }
+div[class*="st-key-energy360_genie_close"] button span[data-testid="stIconMaterial"] { font-size: 22px !important; font-weight: 700; }
 .genie-welcome { background:#FFFFFF; border:1px solid #DCE6EF; border-radius:14px; padding:12px 14px; margin-bottom:10px; color:#244A6B; font-size:.9rem; }
 .genie-hint { font-size:.74rem; font-weight:800; color:#526A80; text-transform:uppercase; letter-spacing:.6px; margin:8px 0 4px; }
 div[class*="st-key-energy360_genie_panel"] [data-testid="stChatMessage"] {
