@@ -423,15 +423,47 @@ div[class*="st-key-energy360_ai_launcher"] {
     position: fixed !important; right: 24px !important; bottom: 22px !important;
     width: auto !important; z-index: 1000500 !important; margin: 0 !important; padding: 0 !important;
 }
-div[class*="st-key-energy360_ai_launcher"] [data-testid="stPopover"] > button {
-    background: #FFFFFF !important; color: #087EA5 !important;
-    border: 1.5px solid #08AFC2 !important; border-radius: 999px !important;
-    min-height: 46px !important; padding: .45rem 1.1rem !important;
-    box-shadow: 0 6px 20px rgba(5,43,70,.20) !important; font-weight: 750 !important;
+div[class*="st-key-energy360_ai_launcher"] [data-testid="stPopoverButton"] {
+    background: linear-gradient(135deg,#0B3C75 0%,#1E7FD0 55%,#08AFC2 100%) !important; color: #FFFFFF !important;
+    border: 0 !important; border-radius: 999px !important;
+    min-height: 52px !important; padding: .5rem 1.35rem !important;
+    box-shadow: 0 8px 24px rgba(11,60,117,.38) !important; font-weight: 800 !important; font-size: 1rem !important;
+    letter-spacing: .2px; animation: genie-pulse 2.8s ease-out infinite;
 }
-div[class*="st-key-energy360_ai_launcher"] [data-testid="stPopover"] > button:hover {
-    background: #E9F8FB !important; border-color: #087EA5 !important;
+div[class*="st-key-energy360_ai_launcher"] [data-testid="stPopoverButton"] * { color: #FFFFFF !important; }
+div[class*="st-key-energy360_ai_launcher"] [data-testid="stPopoverButton"]:hover {
+    filter: brightness(1.08); transform: translateY(-2px); box-shadow: 0 12px 28px rgba(11,60,117,.45) !important;
 }
+@keyframes genie-pulse { 0%{box-shadow:0 8px 24px rgba(11,60,117,.38),0 0 0 0 rgba(8,175,194,.55)} 70%{box-shadow:0 8px 24px rgba(11,60,117,.38),0 0 0 16px rgba(8,175,194,0)} 100%{box-shadow:0 8px 24px rgba(11,60,117,.38),0 0 0 0 rgba(8,175,194,0)} }
+/* Genie chat window */
+div[data-testid="stPopoverBody"]:has(.genie-header) {
+    width: min(470px, 94vw) !important; max-height: 78vh !important; padding: 0 !important;
+    border-radius: 20px !important; border: 1px solid #CFE2F5 !important; overflow-y: auto !important;
+    box-shadow: 0 24px 60px rgba(11,60,117,.30) !important; background: #F5F9FD !important;
+}
+div[data-testid="stPopoverBody"]:has(.genie-header) > div { padding: 0 1rem 1rem !important; }
+.genie-header { margin: 0 -1rem 12px; padding: 18px 20px 16px; color: #fff; border-radius: 20px 20px 0 0;
+    background: linear-gradient(135deg,#0B3C75 0%,#1E7FD0 60%,#08AFC2 100%); display:flex; gap:13px; align-items:center; }
+.genie-avatar { width:46px; height:46px; min-width:46px; border-radius:14px; background:rgba(255,255,255,.18);
+    display:flex; align-items:center; justify-content:center; font-size:1.6rem; }
+.genie-title { font-size:1.25rem; font-weight:850; line-height:1.15; }
+.genie-sub { font-size:.8rem; opacity:.9; margin-top:3px; }
+.genie-welcome { background:#FFFFFF; border:1px solid #DCE6EF; border-radius:14px; padding:12px 14px; margin-bottom:10px; color:#244A6B; font-size:.9rem; }
+.genie-hint { font-size:.74rem; font-weight:800; color:#526A80; text-transform:uppercase; letter-spacing:.6px; margin:8px 0 4px; }
+div[data-testid="stPopoverBody"]:has(.genie-header) [data-testid="stChatMessage"] {
+    background:#FFFFFF; border:1px solid #DCE6EF; border-radius:14px; padding:.65rem .8rem; margin-bottom:8px; box-shadow:0 2px 8px rgba(22,55,82,.05); }
+div[data-testid="stPopoverBody"]:has(.genie-header) [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) { background:#E8F2FC; border-color:#BFD9F2; }
+div[data-testid="stPopoverBody"]:has(.genie-header) .stButton > button {
+    border-radius: 999px !important; border:1px solid #BFD9F2 !important; background:#FFFFFF !important; color:#0B3C75 !important;
+    font-weight:650 !important; font-size:.84rem !important; text-align:left; justify-content:flex-start; min-height:38px; }
+div[data-testid="stPopoverBody"]:has(.genie-header) .stButton > button:hover { background:#E8F2FC !important; border-color:#1E7FD0 !important; }
+div[data-testid="stPopoverBody"]:has(.genie-header) [data-testid="stForm"] { border:0 !important; padding:0 !important; background:transparent !important; }
+div[data-testid="stPopoverBody"]:has(.genie-header) [data-testid="stForm"] [data-baseweb="input"],
+div[data-testid="stPopoverBody"]:has(.genie-header) [data-testid="stForm"] [data-baseweb="base-input"] { border-radius: 999px !important; background:#fff !important; border:0 !important; }
+div[data-testid="stPopoverBody"]:has(.genie-header) [data-testid="stForm"] [data-baseweb="input"] { border:1.5px solid #BFD9F2 !important; }
+div[data-testid="stPopoverBody"]:has(.genie-header) [data-testid="stForm"] input { padding-left:1.1rem !important; }
+div[data-testid="stPopoverBody"]:has(.genie-header) [data-testid="stFormSubmitButton"] > button {
+    background: linear-gradient(135deg,#0B3C75,#1E7FD0) !important; color:#fff !important; border:0 !important; justify-content:center; font-weight:800 !important; }
 /* The text box already submits with Enter; hide the hint that overlapped the placeholder. */
 div[class*="st-key-energy360_ai_launcher"] [data-testid="InputInstructions"],
 div[data-testid="stPopoverBody"] [data-testid="InputInstructions"] { display: none !important; }
@@ -6463,12 +6495,29 @@ def render_energy360_ai_assistant(page, start_d=None, end_d=None, state="All US"
     use_genie = bool(_genie_space_id())
     with st.container(key="energy360_ai_launcher"):
         with st.popover("Ask Genie" if use_genie else "AI Assistant", icon=":material/smart_toy:", help="Ask questions about Energy 360"):
-            st.markdown("#### Ask Genie" if use_genie else "#### Energy 360 AI Assistant")
-            if use_genie:
-                if st.button("New conversation", key="energy360_genie_reset"):
+            _name = "Genie" if use_genie else "AI Assistant"
+            st.markdown(
+                f'<div class="genie-header"><div class="genie-avatar">&#10024;</div><div>'
+                f'<div class="genie-title">Ask {_name}</div>'
+                f'<div class="genie-sub">Ask about energy cost, usage, bills, compliance or assets in plain English</div></div></div>',
+                unsafe_allow_html=True)
+            if use_genie and st.session_state["energy360_ai_messages"]:
+                if st.button("New conversation", key="energy360_genie_reset", icon=":material/add_comment:"):
                     st.session_state["energy360_ai_messages"] = []
                     st.session_state.pop("energy360_genie_conversation", None)
                     st.rerun()
+            pending = None
+            if not st.session_state["energy360_ai_messages"]:
+                st.markdown('<div class="genie-welcome">Hi! I can answer questions from your Energy 360 data. Pick a suggestion or type your own.</div>'
+                            '<div class="genie-hint">Try asking</div>', unsafe_allow_html=True)
+                for i, sug in enumerate([
+                    "Which property has the highest energy cost?",
+                    "Show monthly electricity usage for the last 12 months",
+                    "Which bills are overdue or unpaid?",
+                    "What are the top 5 vendors by spend?",
+                ]):
+                    if st.button(sug, key=f"genie_sug_{i}", use_container_width=True, icon=":material/bolt:"):
+                        pending = sug
             visible_messages = st.session_state["energy360_ai_messages"][-12:]
             for idx, item in enumerate(visible_messages):
                 with st.chat_message(item.get("role", "assistant")):
@@ -6488,14 +6537,16 @@ def render_energy360_ai_assistant(page, start_d=None, end_d=None, state="All US"
                             use_container_width=True,
                         )
             with st.form("energy360_ai_chat_form", clear_on_submit=True):
-                question = st.text_input("Ask a question", placeholder="e.g. Which property has the highest energy cost?")
-                submitted = st.form_submit_button("Send", use_container_width=True)
+                question = st.text_input("Ask a question", placeholder="Type your question here...", label_visibility="collapsed")
+                submitted = st.form_submit_button("Send", use_container_width=True, icon=":material/send:")
+            if pending:
+                question, submitted = pending, True
             if submitted and question.strip():
                 history = st.session_state["energy360_ai_messages"][-8:]
                 st.session_state["energy360_ai_messages"].append({"role": "user", "content": question.strip()})
                 try:
                     if use_genie:
-                        with st.spinner("Genie is working on it..."):
+                        with st.spinner("Genie is thinking..."):
                             result = _ask_energy360_genie(question.strip())
                     else:
                         result = _ask_energy360_ai(page, question.strip(), history, start_d, end_d, state)
