@@ -449,8 +449,7 @@ div[data-testid="stPopoverBody"]:has(.genie-header) > div { padding: 0 1rem 1rem
 .genie-title { font-size:1.25rem; font-weight:850; line-height:1.15; }
 .genie-sub { font-size:.8rem; opacity:.9; margin-top:3px; }
 div[class*="st-key-energy360_genie_controls"] { background: #F5F9FD; margin: 0 0 6px; padding: 0 0 4px; }
-div[class*="st-key-energy360_genie_msgs"] { height: clamp(120px, calc(100vh - 480px), 520px) !important; overflow-y: auto !important;
-    padding-right: 6px; border-top: 1px solid #DCE6EF; padding-top: 10px; }
+div[class*="st-key-energy360_genie_msgs"] { border-top: 1px solid #DCE6EF; padding-top: 10px; }
 .genie-thinking { display:flex; align-items:center; gap:10px; padding:10px 14px; margin:2px 0 6px; border-radius:12px;
     background:linear-gradient(90deg,#E8F2FC,#E4F7FA); color:#0B3C75; font-weight:700; font-size:.9rem; border:1px solid #BFD9F2; }
 .genie-dots span { display:inline-block; width:7px; height:7px; margin-right:3px; border-radius:50%; background:#1E7FD0; animation: genie-bounce 1.2s infinite ease-in-out; }
@@ -6520,7 +6519,7 @@ def render_energy360_ai_assistant(page, start_d=None, end_d=None, state="All US"
                 if use_genie and st.session_state["energy360_ai_messages"]:
                     st.button("New conversation", key="energy360_genie_reset", icon=":material/add_comment:", on_click=_genie_reset)
             status_slot = st.empty()  # "thinking" banner shows here, right under the question box
-            msgs_box = st.container(key="energy360_genie_msgs", height=380, border=False)
+            msgs_box = st.container(key="energy360_genie_msgs", border=False)
             pending = None
             if not st.session_state["energy360_ai_messages"]:
                 with msgs_box:
