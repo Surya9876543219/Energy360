@@ -974,9 +974,24 @@ class EnergyData:
         "vendor_invoice_lines": ("fact_vendor_invoice_line", "vendor_invoice_line_id"),
         "vendor_payments": ("fact_vendor_payment", "vendor_payment_id"),
         "service_confirmations": ("fact_property_service_confirmation", "confirmation_id"),
+        "compliance_standards": ("dim_compliance_standard", "standard_id"),
+        "compliance_obligations": ("bridge_property_compliance_obligation", "obligation_id"),
+        "compliance_reports": ("fact_property_compliance_report", "report_id"),
+        "benchmark_targets": ("fact_property_benchmark_target", "target_id"),
     }
 
     CRUD_RELATIONSHIPS = {
+        "fact_property_benchmark_target": {
+            "property_id": ("dim_property", "property_id", "property_name"),
+        },
+        "bridge_property_compliance_obligation": {
+            "property_id": ("dim_property", "property_id", "property_name"),
+            "standard_id": ("dim_compliance_standard", "standard_id", "standard_name"),
+        },
+        "fact_property_compliance_report": {
+            "property_id": ("dim_property", "property_id", "property_name"),
+            "obligation_id": ("bridge_property_compliance_obligation", "obligation_id", "obligation_id"),
+        },
         "fact_property_service_confirmation": {
             "property_id": ("dim_property", "property_id", "property_name"),
         },
@@ -1076,6 +1091,8 @@ class EnergyData:
     }
 
     CRUD_CHILDREN = {
+        "dim_compliance_standard": [("bridge_property_compliance_obligation", "standard_id")],
+        "bridge_property_compliance_obligation": [("fact_property_compliance_report", "obligation_id")],
         "dim_property": [("dim_meter","property_id"),("dim_utility_account","property_id"),
             ("bridge_property_contract","property_id"),("bridge_meter_contract","property_id"),
             ("fact_meter_reading","property_id"),("fact_property_energy_usage","property_id"),

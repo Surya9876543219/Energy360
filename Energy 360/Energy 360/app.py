@@ -4723,8 +4723,8 @@ def render_service_confirmations():
         missing = props[~props["property_id"].astype(str).isin(approached)].sort_values("property_name")
         show_df(missing[["property_name", "city", "state_code"]], "Properties not yet approached", 2000)
 
-    with st.expander("Add or edit confirmations", expanded=False):
-        render_crud_entity("service_confirmations", "Service Confirmations", None)
+    st.markdown("### Add, edit or delete confirmations")
+    render_crud_entity("service_confirmations", "Service Confirmations", None)
 
 
 def _benchmark_table(energy, label, prior=None):
@@ -4809,6 +4809,37 @@ def render_benchmarking():
         show.insert(5, "Cost change vs last year")
     st.markdown("**How each property compares**")
     show_df(table[show].sort_values("Cost per sq ft ($)", ascending=False), "Benchmarking table")
+    _render_benchmark_targets(table)
+
+
+def _render_benchmark_targets(table):
+    """Targets set per property, compared with the actual (annualised) figures above, with add/edit/delete."""
+    st.markdown("### Benchmark targets")
+    try:
+        targets = data_client().query(f"""
+            SELECT t.target_id, p.property_name, t.metric, t.target_value, t.unit, t.target_year
+            FROM {data_client().qschema}.fact_property_benchmark_target t
+            LEFT JOIN {data_client().qschema}.dim_property p ON t.property_id = p.property_id""")
+    except Exception:
+        st.info("The benchmark targets table does not exist yet. Run sql/benchmark_targets.sql in the Databricks SQL Editor, then reload this page.")
+        return
+    if not targets.empty:
+        actual_cols = {"cost": "Cost per sq ft ($)", "usage": "Usage per sq ft", "emission": "Emissions per sq ft (kg CO2e)"}
+        by_prop = table.set_index("property_name")
+        rows = []
+        for _, t in targets.iterrows():
+            metric = str(t["metric"])
+            col = next((c for k, c in actual_cols.items() if k in metric.lower()), None)
+            tv = pd.to_numeric(t["target_value"], errors="coerce")
+            actual = by_prop[col].get(t["property_name"]) if col and t["property_name"] in by_prop.index else None
+            status = "No actual figure" if actual is None or pd.isna(actual) or pd.isna(tv) else ("Above target" if actual > tv else "Within target")
+            rows.append({"Property": t["property_name"], "Metric": metric, "Target": tv,
+                         "Actual (annualised)": None if actual is None or pd.isna(actual) else round(float(actual), 2),
+                         "Status": status, "Target year": t["target_year"]})
+        res = pd.DataFrame(rows)
+        st.dataframe(res.style.map(lambda v: "color:#B3261E;font-weight:700" if v == "Above target" else ("color:#1E8E5A;font-weight:600" if v == "Within target" else ""), subset=["Status"]),
+                     use_container_width=True, hide_index=True)
+    render_crud_entity("benchmark_targets", "Benchmark Targets", None)
 
 
 def render_contract_management(property_id, meters):
@@ -5397,6 +5428,14 @@ def render_energy_compliance():
     except DataAccessError as exc:
         st.warning("Compliance tracking tables are not available yet. Run sql/property_compliance_and_budgeting.sql.")
         st.caption(str(exc))
+    st.subheader("Manage Compliance Records")
+    t_obl, t_rep, t_std = st.tabs(["Obligations", "Reports", "Standards"])
+    with t_obl:
+        render_crud_entity("compliance_obligations", "Obligations", property_id)
+    with t_rep:
+        render_crud_entity("compliance_reports", "Reports", property_id)
+    with t_std:
+        render_crud_entity("compliance_standards", "Standards", None)
     if pd.isna(area) or float(area) <= 0:
         st.warning("Gross building area is missing. Add it to dim_property before calculating area-normalized performance indicators such as EUI.")
 
