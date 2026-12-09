@@ -437,8 +437,8 @@ div[class*="st-key-energy360_ai_launcher"] [data-testid="stPopoverButton"]:hover
 @keyframes genie-pulse { 0%{box-shadow:0 8px 24px rgba(11,60,117,.38),0 0 0 0 rgba(8,175,194,.55)} 70%{box-shadow:0 8px 24px rgba(11,60,117,.38),0 0 0 16px rgba(8,175,194,0)} 100%{box-shadow:0 8px 24px rgba(11,60,117,.38),0 0 0 0 rgba(8,175,194,0)} }
 /* Genie chat window */
 div[data-testid="stPopoverBody"]:has(.genie-header) {
-    width: min(470px, 94vw) !important; max-height: 92vh !important; padding: 0 !important;
-    border-radius: 20px !important; border: 1px solid #CFE2F5 !important; overflow: hidden !important;
+    width: min(470px, 94vw) !important; max-height: calc(100vh - 100px) !important; padding: 0 !important;
+    border-radius: 20px !important; border: 1px solid #CFE2F5 !important; overflow-y: auto !important; overflow-x: hidden !important;
     box-shadow: 0 24px 60px rgba(11,60,117,.30) !important; background: #F5F9FD !important;
 }
 div[data-testid="stPopoverBody"]:has(.genie-header) > div { padding: 0 1rem 1rem !important; }
@@ -449,7 +449,7 @@ div[data-testid="stPopoverBody"]:has(.genie-header) > div { padding: 0 1rem 1rem
 .genie-title { font-size:1.25rem; font-weight:850; line-height:1.15; }
 .genie-sub { font-size:.8rem; opacity:.9; margin-top:3px; }
 div[class*="st-key-energy360_genie_controls"] { background: #F5F9FD; margin: 0 0 6px; padding: 0 0 4px; }
-div[class*="st-key-energy360_genie_msgs"] { height: clamp(220px, calc(100vh - 470px), 520px) !important; overflow-y: auto !important;
+div[class*="st-key-energy360_genie_msgs"] { height: clamp(120px, calc(100vh - 480px), 520px) !important; overflow-y: auto !important;
     padding-right: 6px; border-top: 1px solid #DCE6EF; padding-top: 10px; }
 .genie-thinking { display:flex; align-items:center; gap:10px; padding:10px 14px; margin:2px 0 6px; border-radius:12px;
     background:linear-gradient(90deg,#E8F2FC,#E4F7FA); color:#0B3C75; font-weight:700; font-size:.9rem; border:1px solid #BFD9F2; }
@@ -6574,9 +6574,6 @@ def render_energy360_ai_assistant(page, start_d=None, end_d=None, state="All US"
                             st.markdown(item.get("content", ""))
                             if item.get("table") is not None and len(item["table"]):
                                 st.dataframe(item["table"], use_container_width=True, hide_index=True)
-                            if item.get("sql"):
-                                with st.expander("SQL used"):
-                                    st.code(item["sql"], language="sql")
                             if item.get("role") == "assistant" and item.get("route_to") and item.get("route_to") != page:
                                 target = item["route_to"]
                                 st.button(
