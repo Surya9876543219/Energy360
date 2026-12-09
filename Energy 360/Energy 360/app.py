@@ -6594,12 +6594,8 @@ def render_energy360_ai_assistant(page, start_d=None, end_d=None, state="All US"
                         with st.chat_message(item.get("role", "assistant")):
                             st.markdown(item.get("content", ""))
                             if item.get("table") is not None and len(item["table"]):
-                                # Table is hidden by default; the radio at the end of the answer opens it.
-                                _view = st.radio(
-                                    "Result table", ["Hide table grid", "View table grid"], index=0, horizontal=True,
-                                    key=f"energy360_genie_tbl_{idx}", label_visibility="collapsed",
-                                )
-                                if _view == "View table grid":
+                                # Table is hidden by default; tick the box at the end of the answer to view it.
+                                if st.checkbox("View table grid", value=False, key=f"energy360_genie_tbl_{idx}"):
                                     st.dataframe(item["table"], use_container_width=True, hide_index=True)
                             if item.get("role") == "assistant" and item.get("route_to") and item.get("route_to") != page:
                                 target = item["route_to"]
