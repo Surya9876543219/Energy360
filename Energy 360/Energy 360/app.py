@@ -470,22 +470,23 @@ div[class*="st-key-energy360_genie_chat"] > *, div[class*="st-key-energy360_geni
 /* Message box pinned at the bottom */
 [data-testid="stLayoutWrapper"]:has(> div[class*="st-key-energy360_genie_bottom"]) { flex: none !important; }
 div[class*="st-key-energy360_genie_bottom"] { background: #FFFFFF; padding: 10px 12px 12px !important; border-top: 1px solid #DCE6EF; gap: .4rem !important; }
-.genie-thinking { display:flex; align-items:center; gap:10px; padding:8px 14px; margin:0; border-radius:12px;
-    background:linear-gradient(90deg,#E8F2FC,#E4F7FA); color:#0B3C75; font-weight:700; font-size:.88rem; border:1px solid #BFD9F2; }
+.genie-thinking { display:flex; align-items:center; justify-content:center; gap:8px; padding:2px 0 0; margin:0;
+    color:#1E7FD0; font-weight:600; font-size:.8rem; }
 .genie-dots span { display:inline-block; width:7px; height:7px; margin-right:3px; border-radius:50%; background:#1E7FD0; animation: genie-bounce 1.2s infinite ease-in-out; }
 .genie-dots span:nth-child(2){animation-delay:.15s} .genie-dots span:nth-child(3){animation-delay:.3s}
 @keyframes genie-bounce { 0%,80%,100%{transform:scale(.5);opacity:.4} 40%{transform:scale(1);opacity:1} }
 .genie-welcome { background:#FFFFFF; border:1px solid #DCE6EF; border-radius:14px; padding:12px 14px; margin-bottom:10px; color:#244A6B; font-size:.9rem; }
-.genie-hint { font-size:.74rem; font-weight:800; color:#526A80; text-transform:uppercase; letter-spacing:.6px; margin:8px 0 4px; }
+.genie-hint { font-size:.74rem; font-weight:800; color:#526A80; text-transform:uppercase; letter-spacing:.6px; margin:10px 0 12px; padding-bottom:4px; }
 div[class*="st-key-energy360_genie_panel"] [data-testid="stChatMessage"] {
     background:#FFFFFF; border:1px solid #DCE6EF; border-radius:14px; padding:.65rem .8rem; margin-bottom:0; box-shadow:0 2px 8px rgba(22,55,82,.05); }
 div[class*="st-key-energy360_genie_panel"] [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) { background:#E8F2FC; border-color:#BFD9F2; }
+div[class*="st-key-energy360_genie_welcome"] .stButton { margin-bottom: 6px; }
 div[class*="st-key-energy360_genie_welcome"] .stButton > button {
     border-radius: 999px !important; border:1px solid #BFD9F2 !important; background:#FFFFFF !important; color:#0B3C75 !important;
     font-weight:650 !important; font-size:.84rem !important; text-align:left; justify-content:flex-start; min-height:38px; }
 div[class*="st-key-energy360_genie_welcome"] .stButton > button:hover { background:#E8F2FC !important; border-color:#1E7FD0 !important; }
 /* Message box: one rounded bar with the Send button inside it on the right */
-div[class*="st-key-energy360_genie_panel"] [data-testid="stForm"] { border:1.5px solid #BFD9F2 !important; border-radius: 999px !important; padding: 4px 5px 4px 14px !important; background:#fff !important; }
+div[class*="st-key-energy360_genie_panel"] [data-testid="stForm"] { border:1.5px solid #BFD9F2 !important; border-radius: 999px !important; padding: 4px 2px 4px 16px !important; background:#fff !important; }
 div[class*="st-key-energy360_genie_panel"] [data-testid="stForm"] [data-testid="stTextInputRootElement"],
 div[class*="st-key-energy360_genie_panel"] [data-testid="stForm"] [data-baseweb="input"],
 div[class*="st-key-energy360_genie_panel"] [data-testid="stForm"] [data-baseweb="base-input"] { border:0 !important; background:transparent !important; box-shadow:none !important; }
@@ -6776,11 +6777,11 @@ def render_energy360_ai_assistant(page, start_d=None, end_d=None, state="All US"
                             pending = sug
             # Message box at the bottom of the window, with the Send button inside it on the right.
             with st.container(key="energy360_genie_bottom"):
-                status_slot = st.empty()  # "thinking" banner shows right above the message box
                 with st.form("energy360_ai_chat_form", clear_on_submit=True, border=False):
-                    _c_text, _c_send = st.columns([8, 1.3], vertical_alignment="center")
+                    _c_text, _c_send = st.columns([9, 1], vertical_alignment="center")
                     question = _c_text.text_input("Ask a question", placeholder="Type your question here...", label_visibility="collapsed")
                     submitted = _c_send.form_submit_button("", icon=":material/send:", help="Send")
+                status_slot = st.empty()  # "working on it" text shows just below the message box
             if pending:
                 question, submitted = pending, True
             if submitted and question.strip():
