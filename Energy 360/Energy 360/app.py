@@ -2975,6 +2975,16 @@ def show_df(df, title, limit=500):
         key=f"download_{title.replace(' ','_')}",
     )
 
+@st.fragment(run_every=0.25)
+def _page_switch_ticker():
+    """Runs right after the loader-only pass finishes, then starts the real page draw."""
+    count = st.session_state.get("_e360_tick", 0) + 1
+    st.session_state["_e360_tick"] = count
+    if count >= 2:  # the first call is the one made while the script runs
+        st.session_state["_e360_tick"] = 0
+        st.rerun()
+
+
 def _choose_page(page_name):
     st.session_state["active_energy_page"] = page_name
 
@@ -6824,6 +6834,23 @@ try:
     if missing:
         st.warning("Expected tables not found in configured schema: "+", ".join(missing))
     page=filters()
+    # Page switch: first show only a loader so the old page is cleared completely, then draw the new page.
+    # Otherwise the old page's charts stay on screen, half faded, until the new ones replace them.
+    _drawn_page = st.session_state.get("_e360_drawn_page")
+    if _drawn_page is not None and _drawn_page != page:
+        st.session_state["_e360_drawn_page"] = page
+        render_hero(page)
+        st.markdown(
+            """<style>.e360-page-loader { display:flex; align-items:center; gap:.7rem; margin:2.2rem 0; color:#17324D; font-weight:650; }
+            .e360-page-loader i { width:22px; height:22px; border-radius:50%; border:3px solid #CFE6EE; border-top-color:#08AFC2;
+                                   animation: e360spin .8s linear infinite; display:inline-block; }
+            @keyframes e360spin { to { transform: rotate(360deg); } }</style>
+            <div class="e360-page-loader"><i></i> Loading """ + html.escape(str(page)) + """...</div>""",
+            unsafe_allow_html=True)
+        _page_switch_ticker()
+        st.stop()
+    st.session_state["_e360_drawn_page"] = page
+    st.session_state["_e360_tick"] = 0
     _previous_page = st.session_state.get("_last_rendered_page")
     st.session_state["_last_rendered_page"] = page
     st.session_state["_last_subheader"] = ""
