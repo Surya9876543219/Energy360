@@ -1293,6 +1293,32 @@ def update_contract_link(scope,link_id,contract_number,contract_name,start_date,
 def delete_contract_link(scope,link_id):
     return data_client().delete_contract_link(scope,link_id)
 
+def _current_user():
+    """Signed-in Databricks user (set by Databricks Apps), used to record who asked for or decided an approval."""
+    try:
+        headers = st.context.headers
+        return str(headers.get("X-Forwarded-Email") or headers.get("X-Forwarded-Preferred-Username") or "app user")
+    except Exception:
+        return "app user"
+
+
+def get_contract_approvals(property_id=None):
+    """Approval requests (not cached, so a decision shows straight away). Creates the table on first use."""
+    try:
+        return data_client().contract_approvals_data(property_id)
+    except DataAccessError:
+        data_client().ensure_contract_approval_table()
+        return data_client().contract_approvals_data(property_id)
+
+
+def submit_contract_request(*args, **kwargs):
+    try:
+        return data_client().submit_contract_request(*args, **kwargs)
+    except DataAccessError:
+        data_client().ensure_contract_approval_table()
+        return data_client().submit_contract_request(*args, **kwargs)
+
+
 def get_contract_management_options():
     return data_client().contract_management_options()
 
@@ -4914,15 +4940,42 @@ def _render_benchmark_targets(table):
     render_crud_entity("benchmark_targets", "Benchmark Targets", None)
 
 
-def render_contract_management(property_id, meters):
+def _pending_requests_table(property_id):
+    """Small table of this property's requests that are still waiting for approval."""
+    try:
+        requests = get_contract_approvals(property_id)
+    except DataAccessError as exc:
+        st.warning(f"Could not load approval requests: {exc}")
+        return
+    pending = requests[requests["approval_status"] == "Pending"] if not requests.empty else requests
+    if pending.empty:
+        return
+    st.markdown(f"**Waiting for approval ({len(pending)})**")
+    st.caption("These changes are not saved yet. The current contracts below stay as they are until the request is approved on the Contract Portfolio page.")
+    cols = ["request_type", "scope", "meter_number", "contract_number", "contract_name",
+            "requested_start_date", "requested_end_date", "requested_by", "requested_at"]
+    st.dataframe(pending[[c for c in cols if c in pending.columns]].rename(columns=lambda c: c.replace("_", " ").title()),
+                 hide_index=True, use_container_width=True)
+
+
+def render_contract_management(property_id, meters, direct=False):
+    """direct=True (Contract Portfolio page) saves straight to the database.
+    direct=False (Property Energy Management page) sends add/extend changes for approval instead."""
+    if not direct:
+        st.info("New contracts and extensions made here are sent for approval. They are saved and shown on every page only after "
+                "they are approved on the Contract Portfolio page.")
+        _pending_requests_table(property_id)
+    notice = st.session_state.pop("contract_request_notice", None)
+    if notice:
+        st.success(notice)
     scope = st.radio(
         "Contract Level", ["Property", "Meter"], horizontal=True,
-        key=f"contract_scope_{property_id}",
+        key=f"contract_scope_{property_id}{'_d' if direct else ''}",
     )
     expiry_days = st.selectbox(
         "Show Contracts Expiring Within", [30, 60, 90], index=0,
         format_func=lambda value: f"Next {value} Days",
-        key=f"contract_expiry_window_{property_id}_{scope}",
+        key=f"contract_expiry_window_{property_id}_{scope}{'_d' if direct else ''}",
     )
     try:
         contracts = get_contract_management_data(property_id, scope)
@@ -4957,10 +5010,10 @@ def render_contract_management(property_id, meters):
         selected_link = st.selectbox(
             "Select contract to manage", list(labels.keys()),
             format_func=lambda value: labels[value],
-            key=f"manage_contract_link_{property_id}_{scope}",
+            key=f"manage_contract_link_{property_id}_{scope}{'_d' if direct else ''}",
         )
         selected = contracts[contracts["link_id"].astype(str) == str(selected_link)].iloc[0]
-        with st.form(f"edit_contract_form_{property_id}_{scope}_{selected_link}"):
+        with st.form(f"edit_contract_form_{property_id}_{scope}_{selected_link}{'_d' if direct else ''}"):
             edit_number = st.text_input("Contract Number", value=str(selected.get("contract_number") or ""))
             edit_name = st.text_input("Contract Name", value=str(selected.get("contract_name") or ""))
             date_col1, date_col2 = st.columns(2)
@@ -4976,7 +5029,8 @@ def render_contract_management(property_id, meters):
                     value=pd.to_datetime(selected["contract_end_date"]).date(),
                     key=f"edit_contract_end_{property_id}_{scope}_{selected_link}",
                 )
-            save_edit = st.form_submit_button("Save Contract Changes", type="primary")
+            save_edit = st.form_submit_button("Save Contract Changes" if direct else "Submit Extension / Change for Approval",
+                                              type="primary")
             if save_edit:
                 if not edit_number.strip() or not edit_name.strip():
                     st.error("Contract Number and Contract Name are required.")
@@ -4984,13 +5038,23 @@ def render_contract_management(property_id, meters):
                     st.error("Contract end date cannot be earlier than its start date.")
                 else:
                     try:
-                        update_contract_link(scope, selected_link, edit_number.strip(),
-                                             edit_name.strip(), edit_start, edit_end)
-                        st.cache_data.clear()
-                        st.success("Contract updated successfully.")
+                        if direct:
+                            update_contract_link(scope, selected_link, edit_number.strip(),
+                                                 edit_name.strip(), edit_start, edit_end)
+                            st.cache_data.clear()
+                            st.success("Contract updated successfully.")
+                        else:
+                            submit_contract_request(
+                                "Extend / Edit contract", scope, property_id, selected.get("meter_id"), selected_link,
+                                selected.get("contract_id"), edit_number.strip(), edit_name.strip(), None, None,
+                                pd.to_datetime(selected["contract_start_date"]).date(),
+                                pd.to_datetime(selected["contract_end_date"]).date(), edit_start, edit_end, None, None,
+                                None, _current_user())
+                            st.session_state["contract_request_notice"] = (
+                                "Your change was sent for approval. The contract keeps its current dates until it is approved.")
                         st.rerun()
                     except DataAccessError as exc:
-                        st.error("Could not update the contract.")
+                        st.error("Could not save the contract." if direct else "Could not send the request for approval.")
                         st.code(str(exc))
 
         with st.expander("Delete selected contract"):
@@ -5027,7 +5091,7 @@ def render_contract_management(property_id, meters):
 
     vendor_options = dict(zip(vendors["vendor_id"].astype(str), vendors["vendor_name"].astype(str)))
     commodity_options = dict(zip(commodities["commodity_id"].astype(str), commodities["commodity_name"].astype(str)))
-    with st.form(f"add_contract_form_{property_id}_{scope}", clear_on_submit=True):
+    with st.form(f"add_contract_form_{property_id}_{scope}{'_d' if direct else ''}", clear_on_submit=True):
         contract_number = st.text_input("Contract Number")
         contract_name = st.text_input("Contract Name")
         supplier_id = st.selectbox("Supplier", list(vendor_options.keys()),
@@ -5053,7 +5117,7 @@ def render_contract_management(property_id, meters):
         currency_code = st.selectbox("Currency", ["USD", "INR", "CAD", "GBP", "EUR"], index=0)
         auto_renewal = st.checkbox("Auto Renewal")
         renewal_notice_days = st.number_input("Renewal Notice Days", min_value=0, max_value=365, value=30, step=1)
-        submitted = st.form_submit_button("Add Contract", type="primary")
+        submitted = st.form_submit_button("Add Contract" if direct else "Submit New Contract for Approval", type="primary")
         if submitted:
             if not contract_number.strip() or not contract_name.strip():
                 st.error("Contract Number and Contract Name are required.")
@@ -5063,17 +5127,25 @@ def render_contract_management(property_id, meters):
                 st.error("Select a meter for this contract.")
             else:
                 try:
-                    data_client().create_contract_link(
-                        scope, property_id, meter_id, contract_number.strip(),
-                        contract_name.strip(), supplier_id, commodity_id,
-                        start_date, end_date, currency_code, auto_renewal,
-                        int(renewal_notice_days),
-                    )
-                    st.cache_data.clear()
-                    st.success("Contract created and linked successfully.")
+                    if direct:
+                        data_client().create_contract_link(
+                            scope, property_id, meter_id, contract_number.strip(),
+                            contract_name.strip(), supplier_id, commodity_id,
+                            start_date, end_date, currency_code, auto_renewal,
+                            int(renewal_notice_days),
+                        )
+                        st.cache_data.clear()
+                        st.success("Contract created and linked successfully.")
+                    else:
+                        submit_contract_request(
+                            "New contract", scope, property_id, meter_id, None, None, contract_number.strip(),
+                            contract_name.strip(), supplier_id, commodity_id, None, None, start_date, end_date,
+                            currency_code, auto_renewal, int(renewal_notice_days), _current_user())
+                        st.session_state["contract_request_notice"] = (
+                            "The new contract was sent for approval. It will appear on all pages once it is approved.")
                     st.rerun()
                 except DataAccessError as exc:
-                    st.error("Could not create the contract.")
+                    st.error("Could not create the contract." if direct else "Could not send the request for approval.")
                     st.code(str(exc))
 
 
@@ -5156,11 +5228,105 @@ def render_bill_import():
     _render_bill_import_page()
 
 
+def _render_contract_approvals():
+    """Requests sent from Property Energy Management. Approving applies the change to the contract tables."""
+    notice = st.session_state.pop("contract_decision_notice", None)
+    if notice:
+        st.success(notice)
+    try:
+        requests = get_contract_approvals()
+    except DataAccessError as exc:
+        st.error("Could not load approval requests. Run sql/contract_approvals.sql and give the app MODIFY on the table.")
+        st.code(str(exc))
+        return
+    if requests.empty:
+        st.info("No approval requests yet. New or extended contracts from Property Energy Management will show up here.")
+        return
+    status = requests["approval_status"].astype(str)
+    k1, k2, k3 = st.columns(3)
+    k1.metric("Waiting for approval", f"{int((status == 'Pending').sum()):,}")
+    k2.metric("Approved", f"{int((status == 'Approved').sum()):,}")
+    k3.metric("Rejected", f"{int((status == 'Rejected').sum()):,}")
+    view = st.radio("Show", ["Pending", "Approved", "Rejected", "All"], horizontal=True, key="contract_approval_filter")
+    shown = requests if view == "All" else requests[status == view]
+    if shown.empty:
+        st.info(f"No {view.lower()} requests.")
+        return
+    cols = ["approval_status", "request_type", "property_name", "scope", "meter_number", "contract_number", "contract_name",
+            "supplier_name", "commodity_name", "current_start_date", "current_end_date", "requested_start_date",
+            "requested_end_date", "requested_by", "requested_at", "decided_by", "decided_at", "decision_note"]
+    table = shown[[c for c in cols if c in shown.columns]].copy()
+    for c in table.columns:
+        if "date" in c or c.endswith("_at"):
+            table[c] = pd.to_datetime(table[c], errors="coerce").dt.strftime("%Y-%m-%d").fillna("")
+    st.dataframe(table.rename(columns=lambda c: c.replace("_", " ").title()), hide_index=True, use_container_width=True)
+
+    pending = shown[shown["approval_status"].astype(str) == "Pending"]
+    if pending.empty:
+        return
+    st.markdown("#### Decide on a request")
+    for _, r in pending.iterrows():
+        rid = str(r["approval_id"])
+        title = f"{r['request_type']}: {r['contract_number']} · {r['property_name']}"
+        with st.expander(title, expanded=len(pending) <= 3):
+            if str(r["request_type"]).startswith("New"):
+                st.write(f"New {str(r['scope']).lower()} contract **{r['contract_name']}** with {r['supplier_name']} "
+                         f"({r['commodity_name']}), {str(r['requested_start_date'])[:10]} to {str(r['requested_end_date'])[:10]}.")
+            else:
+                st.write(f"Change **{r['contract_name']}**: {str(r['current_start_date'])[:10]} to {str(r['current_end_date'])[:10]}"
+                         f"  ➜  **{str(r['requested_start_date'])[:10]} to {str(r['requested_end_date'])[:10]}**")
+            st.caption(f"Requested by {r['requested_by']} on {str(r['requested_at'])[:16]}")
+            note = st.text_input("Note (optional)", key=f"capr_note_{rid}")
+            b1, b2, _ = st.columns([1, 1, 3])
+            for label, flag, icon, kind in (("Approve", True, ":material/check_circle:", "primary"), ("Reject", False, ":material/cancel:", "secondary")):
+                if (b1 if flag else b2).button(label, icon=icon, type=kind, key=f"capr_{'ok' if flag else 'no'}_{rid}", use_container_width=True):
+                    try:
+                        data_client().decide_contract_request(rid, flag, _current_user(), note)
+                        st.cache_data.clear()
+                        clear_property_crud_cache()
+                        st.session_state["contract_decision_notice"] = (
+                            f"{r['contract_number']} approved and saved to all pages." if flag else f"{r['contract_number']} rejected. No changes were made.")
+                        st.rerun()
+                    except DataAccessError as exc:
+                        st.error(str(exc))
+
+
+def _render_contract_direct_edit():
+    """Add, edit or extend contracts here and they are saved straight to the database, no approval needed."""
+    st.info("Changes made here are saved immediately and show on every page.")
+    try:
+        properties = get_property_list()
+    except DataAccessError as exc:
+        st.error(str(exc))
+        return
+    if properties.empty:
+        st.warning("No properties found.")
+        return
+    names = dict(zip(properties["property_id"].astype(str), properties["property_name"].astype(str)))
+    pid = st.selectbox("Property", list(names), format_func=lambda x: names[x], key="contract_direct_property")
+    render_contract_management(pid, get_property_meters(pid), direct=True)
+
+
 def render_contract_portfolio():
     page_heading(
         "Contract Portfolio",
         "Complete contract register across all properties and meters, with duration and expiry monitoring.",
     )
+    try:
+        waiting = int((get_contract_approvals()["approval_status"].astype(str) == "Pending").sum())
+    except Exception:
+        waiting = 0
+    t_register, t_approvals, t_manage = st.tabs(
+        ["Contract Register", f"Approvals ({waiting} waiting)" if waiting else "Approvals", "Add / Edit Contracts"])
+    with t_register:
+        _render_contract_register()
+    with t_approvals:
+        _render_contract_approvals()
+    with t_manage:
+        _render_contract_direct_edit()
+
+
+def _render_contract_register():
     try:
         contracts = get_all_contracts()
     except DataAccessError as exc:

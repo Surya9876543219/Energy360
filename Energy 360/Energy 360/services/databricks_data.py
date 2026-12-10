@@ -917,6 +917,94 @@ class EnergyData:
             """)
         return contract_id
 
+    # ---- Contract approvals -------------------------------------------------
+    APPROVAL_TABLE = "fact_contract_approval"
+
+    def ensure_contract_approval_table(self):
+        """Create the approvals table if it is missing (needs CREATE TABLE; sql/contract_approvals.sql does the same)."""
+        q = self.qschema
+        self.execute(f"""
+            CREATE TABLE IF NOT EXISTS {q}.{self.APPROVAL_TABLE} (
+              approval_id STRING NOT NULL, request_type STRING, scope STRING, property_id STRING, meter_id STRING,
+              link_id STRING, contract_id STRING, contract_number STRING, contract_name STRING,
+              supplier_vendor_id STRING, commodity_id STRING, current_start_date DATE, current_end_date DATE,
+              requested_start_date DATE, requested_end_date DATE, currency_code STRING, auto_renewal_flag BOOLEAN,
+              renewal_notice_days INT, approval_status STRING, requested_by STRING, requested_at TIMESTAMP,
+              decided_by STRING, decided_at TIMESTAMP, decision_note STRING
+            ) USING DELTA""")
+
+    def submit_contract_request(self, request_type, scope, property_id, meter_id, link_id, contract_id,
+                                contract_number, contract_name, supplier_vendor_id, commodity_id,
+                                current_start, current_end, start_date, end_date, currency_code,
+                                auto_renewal, renewal_notice_days, requested_by):
+        import uuid
+        q = self.qschema
+        s = self._sql_string
+        def blank(v):
+            return v is None or v == "" or (not isinstance(v, (list, tuple)) and pd.isna(v))
+        def text(v):
+            return "NULL" if blank(v) else s(v)
+        def date(v):
+            return "NULL" if blank(v) else f"CAST({s(str(v))} AS DATE)"
+        approval_id = "CAPR-" + uuid.uuid4().hex[:12].upper()
+        self.execute(f"""
+            INSERT INTO {q}.{self.APPROVAL_TABLE}
+            (approval_id,request_type,scope,property_id,meter_id,link_id,contract_id,contract_number,contract_name,
+             supplier_vendor_id,commodity_id,current_start_date,current_end_date,requested_start_date,requested_end_date,
+             currency_code,auto_renewal_flag,renewal_notice_days,approval_status,requested_by,requested_at)
+            VALUES ({s(approval_id)},{text(request_type)},{text(scope)},{text(property_id)},{text(meter_id)},{text(link_id)},
+                    {text(contract_id)},{text(contract_number)},{text(contract_name)},{text(supplier_vendor_id)},
+                    {text(commodity_id)},{date(current_start)},{date(current_end)},{date(start_date)},{date(end_date)},
+                    {text(currency_code)},{"NULL" if auto_renewal is None else ("TRUE" if auto_renewal else "FALSE")},
+                    {"NULL" if renewal_notice_days is None else int(renewal_notice_days)},'Pending',
+                    {text(requested_by)},current_timestamp())""")
+        return approval_id
+
+    def contract_approvals_data(self, property_id=None):
+        q = self.qschema
+        where = f"WHERE a.property_id={self._sql_string(property_id)}" if property_id else ""
+        return self.query(f"""
+            SELECT a.approval_id,a.approval_status,a.request_type,a.scope,p.property_name,a.property_id,
+                   m.meter_number,a.contract_number,a.contract_name,v.vendor_name AS supplier_name,
+                   c.commodity_name,a.current_start_date,a.current_end_date,
+                   a.requested_start_date,a.requested_end_date,a.currency_code,a.auto_renewal_flag,
+                   a.renewal_notice_days,a.requested_by,a.requested_at,a.decided_by,a.decided_at,a.decision_note
+            FROM {q}.{self.APPROVAL_TABLE} a
+            LEFT JOIN {q}.dim_property p ON a.property_id=p.property_id
+            LEFT JOIN {q}.dim_meter m ON a.meter_id=m.meter_id
+            LEFT JOIN {q}.dim_vendor v ON a.supplier_vendor_id=v.vendor_id
+            LEFT JOIN {q}.dim_commodity c ON a.commodity_id=c.commodity_id
+            {where}
+            ORDER BY CASE a.approval_status WHEN 'Pending' THEN 0 ELSE 1 END, a.requested_at DESC""")
+
+    def decide_contract_request(self, approval_id, approve, decided_by, note=""):
+        """Approve (applies the change to the contract tables) or reject a pending request."""
+        q = self.qschema
+        s = self._sql_string
+        row = self.query(f"SELECT * FROM {q}.{self.APPROVAL_TABLE} WHERE approval_id={s(approval_id)}")
+        if row.empty:
+            raise DataAccessError("This approval request no longer exists.")
+        r = row.iloc[0]
+        if str(r["approval_status"]) != "Pending":
+            raise DataAccessError(f"This request was already {str(r['approval_status']).lower()}.")
+        def val(name):
+            v = r[name]
+            return None if pd.isna(v) else v
+        if approve:
+            start, end = pd.to_datetime(val("requested_start_date")).date(), pd.to_datetime(val("requested_end_date")).date()
+            if str(r["request_type"]).startswith("New"):
+                self.create_contract_link(
+                    r["scope"], val("property_id"), val("meter_id"), r["contract_number"], r["contract_name"],
+                    val("supplier_vendor_id"), val("commodity_id"), start, end, val("currency_code") or "USD",
+                    bool(val("auto_renewal_flag")), int(val("renewal_notice_days") or 0))
+            else:
+                self.update_contract_link(r["scope"], val("link_id"), r["contract_number"], r["contract_name"], start, end)
+        self.execute(f"""
+            UPDATE {q}.{self.APPROVAL_TABLE}
+            SET approval_status={s('Approved' if approve else 'Rejected')}, decided_by={s(decided_by or '')},
+                decided_at=current_timestamp(), decision_note={s(note or '')}
+            WHERE approval_id={s(approval_id)} AND approval_status='Pending'""")
+
     def property_bill_data(self,property_id):
         q=self.qschema; pid=self._sql_string(property_id)
         return self.query(f"""
