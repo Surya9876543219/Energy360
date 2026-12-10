@@ -435,46 +435,67 @@ div[class*="st-key-energy360_genie_open_btn"] button:hover {
     filter: brightness(1.08); transform: translateY(-2px); box-shadow: 0 12px 28px rgba(11,60,117,.45) !important;
 }
 @keyframes genie-pulse { 0%{box-shadow:0 8px 24px rgba(11,60,117,.38),0 0 0 0 rgba(8,175,194,.55)} 70%{box-shadow:0 8px 24px rgba(11,60,117,.38),0 0 0 16px rgba(8,175,194,0)} 100%{box-shadow:0 8px 24px rgba(11,60,117,.38),0 0 0 0 rgba(8,175,194,0)} }
-/* Genie chat window */
+/* Genie chat window: header on top, answers scroll in the middle, message box stays at the bottom. */
 div[class*="st-key-energy360_genie_panel"] {
-    width: min(470px, 94vw) !important; max-height: calc(100vh - 48px) !important; padding: 0 1rem 1rem !important;
-    border-radius: 20px !important; border: 1px solid #CFE2F5 !important; overflow-y: auto !important; overflow-x: hidden !important;
+    width: min(470px, 94vw) !important; height: min(640px, calc(100vh - 48px)) !important; flex: none !important; padding: 0 !important; gap: 0 !important;
+    display: flex !important; flex-direction: column !important; position: relative !important;
+    border-radius: 20px !important; border: 1px solid #CFE2F5 !important; overflow: hidden !important;
     box-shadow: 0 24px 60px rgba(11,60,117,.30) !important; background: #F5F9FD !important;
 }
-.genie-header { margin: 0 -1rem 12px; padding: 18px 20px 16px; color: #fff; border-radius: 20px 20px 0 0;
+.genie-header { margin: 0 0 1rem; padding: 18px 108px 16px 20px; color: #fff;
     background: linear-gradient(135deg,#0B3C75 0%,#1E7FD0 60%,#08AFC2 100%); display:flex; gap:13px; align-items:center; }
 .genie-avatar { width:46px; height:46px; min-width:46px; border-radius:14px; background:rgba(255,255,255,.18);
     display:flex; align-items:center; justify-content:center; font-size:1.6rem; }
 .genie-title { font-size:1.25rem; font-weight:850; line-height:1.15; }
 .genie-sub { font-size:.8rem; opacity:.9; margin-top:3px; }
-[data-testid="stLayoutWrapper"]:has(> div[class*="st-key-energy360_genie_controls"]) { position: sticky !important; top: 0; z-index: 25; margin: 0 -1rem; width: calc(100% + 2rem) !important; }
-div[class*="st-key-energy360_genie_controls"] { background: #F5F9FD; padding: 10px 1rem 8px; gap: .5rem;
-    border-bottom: 1px solid #DCE6EF; box-shadow: 0 8px 12px -8px rgba(11,60,117,.35); }
-div[class*="st-key-energy360_genie_msgs"] { padding-top: 4px; }
-.genie-thinking { display:flex; align-items:center; gap:10px; padding:10px 14px; margin:2px 0 6px; border-radius:12px;
-    background:linear-gradient(90deg,#E8F2FC,#E4F7FA); color:#0B3C75; font-weight:700; font-size:.9rem; border:1px solid #BFD9F2; }
+/* New conversation and Close sit in the top-right corner of the header */
+[data-testid="stLayoutWrapper"]:has(> div[class*="st-key-energy360_genie_actions"]) { position: static !important; height: 0; margin: 0; overflow: visible; }
+div[class*="st-key-energy360_genie_actions"] { position: absolute !important; top: 16px; right: 14px; width: auto !important; z-index: 30;
+    display: flex !important; flex-direction: row !important; gap: 8px !important; }
+div[class*="st-key-energy360_genie_actions"] button { width: 40px !important; min-width: 40px !important; height: 40px !important; min-height: 40px !important;
+    padding: 0 !important; border-radius: 999px !important; background: #FFFFFF !important; border: 0 !important;
+    box-shadow: 0 2px 8px rgba(0,0,0,.22); display:flex; align-items:center; justify-content:center; }
+div[class*="st-key-energy360_genie_actions"] button, div[class*="st-key-energy360_genie_actions"] button * { color: #0B3C75 !important; }
+div[class*="st-key-energy360_genie_actions"] [class*="st-key-energy360_genie_close_btn"] button, div[class*="st-key-energy360_genie_actions"] [class*="st-key-energy360_genie_close_btn"] button * { color: #B42318 !important; }
+div[class*="st-key-energy360_genie_actions"] button:hover { transform: scale(1.08); }
+div[class*="st-key-energy360_genie_actions"] button span[data-testid="stIconMaterial"] { font-size: 22px !important; }
+/* Middle area: the only part that scrolls. Newest message sits at the bottom, right above the message box. */
+[data-testid="stLayoutWrapper"]:has(> div[class*="st-key-energy360_genie_chat"]),
+[data-testid="stLayoutWrapper"]:has(> div[class*="st-key-energy360_genie_welcome"]) { flex: 1 1 0 !important; min-height: 0 !important; display: flex !important; flex-direction: column !important; }
+div[class*="st-key-energy360_genie_chat"], div[class*="st-key-energy360_genie_welcome"] {
+    flex: 1 1 0 !important; min-height: 0 !important; overflow-y: auto !important; padding: 12px 14px !important; gap: .5rem !important; }
+/* Turned upside down (and each message turned back) so the list opens at the newest message and scrolls up to older ones. */
+div[class*="st-key-energy360_genie_chat"] { transform: rotate(180deg); direction: rtl; }
+div[class*="st-key-energy360_genie_chat"] > * { transform: rotate(180deg); direction: ltr; }
+div[class*="st-key-energy360_genie_chat"] > *, div[class*="st-key-energy360_genie_welcome"] > * { flex: none !important; }
+/* Message box pinned at the bottom */
+[data-testid="stLayoutWrapper"]:has(> div[class*="st-key-energy360_genie_bottom"]) { flex: none !important; }
+div[class*="st-key-energy360_genie_bottom"] { background: #FFFFFF; padding: 10px 12px 12px !important; border-top: 1px solid #DCE6EF; gap: .4rem !important; }
+.genie-thinking { display:flex; align-items:center; gap:10px; padding:8px 14px; margin:0; border-radius:12px;
+    background:linear-gradient(90deg,#E8F2FC,#E4F7FA); color:#0B3C75; font-weight:700; font-size:.88rem; border:1px solid #BFD9F2; }
 .genie-dots span { display:inline-block; width:7px; height:7px; margin-right:3px; border-radius:50%; background:#1E7FD0; animation: genie-bounce 1.2s infinite ease-in-out; }
 .genie-dots span:nth-child(2){animation-delay:.15s} .genie-dots span:nth-child(3){animation-delay:.3s}
 @keyframes genie-bounce { 0%,80%,100%{transform:scale(.5);opacity:.4} 40%{transform:scale(1);opacity:1} }
-div[class*="st-key-energy360_genie_close"] button { border-radius: 999px !important; background: #FFFFFF !important; border: 1px solid #E3A5A5 !important; justify-content:center; font-weight:700 !important; min-height:38px; }
-div[class*="st-key-energy360_genie_close"] button, div[class*="st-key-energy360_genie_close"] button * { color: #B42318 !important; }
-div[class*="st-key-energy360_genie_close"] button:hover { background: #FDECEC !important; border-color: #B42318 !important; }
 .genie-welcome { background:#FFFFFF; border:1px solid #DCE6EF; border-radius:14px; padding:12px 14px; margin-bottom:10px; color:#244A6B; font-size:.9rem; }
 .genie-hint { font-size:.74rem; font-weight:800; color:#526A80; text-transform:uppercase; letter-spacing:.6px; margin:8px 0 4px; }
 div[class*="st-key-energy360_genie_panel"] [data-testid="stChatMessage"] {
-    background:#FFFFFF; border:1px solid #DCE6EF; border-radius:14px; padding:.65rem .8rem; margin-bottom:8px; box-shadow:0 2px 8px rgba(22,55,82,.05); }
+    background:#FFFFFF; border:1px solid #DCE6EF; border-radius:14px; padding:.65rem .8rem; margin-bottom:0; box-shadow:0 2px 8px rgba(22,55,82,.05); }
 div[class*="st-key-energy360_genie_panel"] [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) { background:#E8F2FC; border-color:#BFD9F2; }
-div[class*="st-key-energy360_genie_panel"] .stButton > button {
+div[class*="st-key-energy360_genie_welcome"] .stButton > button {
     border-radius: 999px !important; border:1px solid #BFD9F2 !important; background:#FFFFFF !important; color:#0B3C75 !important;
     font-weight:650 !important; font-size:.84rem !important; text-align:left; justify-content:flex-start; min-height:38px; }
-div[class*="st-key-energy360_genie_panel"] .stButton > button:hover { background:#E8F2FC !important; border-color:#1E7FD0 !important; }
-div[class*="st-key-energy360_genie_panel"] [data-testid="stForm"] { border:0 !important; padding:0 !important; background:transparent !important; }
+div[class*="st-key-energy360_genie_welcome"] .stButton > button:hover { background:#E8F2FC !important; border-color:#1E7FD0 !important; }
+/* Message box: one rounded bar with the Send button inside it on the right */
+div[class*="st-key-energy360_genie_panel"] [data-testid="stForm"] { border:1.5px solid #BFD9F2 !important; border-radius: 999px !important; padding: 4px 5px 4px 14px !important; background:#fff !important; }
+div[class*="st-key-energy360_genie_panel"] [data-testid="stForm"] [data-testid="stTextInputRootElement"],
 div[class*="st-key-energy360_genie_panel"] [data-testid="stForm"] [data-baseweb="input"],
-div[class*="st-key-energy360_genie_panel"] [data-testid="stForm"] [data-baseweb="base-input"] { border-radius: 999px !important; background:#fff !important; border:0 !important; }
-div[class*="st-key-energy360_genie_panel"] [data-testid="stForm"] [data-baseweb="input"] { border:1.5px solid #BFD9F2 !important; }
-div[class*="st-key-energy360_genie_panel"] [data-testid="stForm"] input { padding-left:1.1rem !important; }
+div[class*="st-key-energy360_genie_panel"] [data-testid="stForm"] [data-baseweb="base-input"] { border:0 !important; background:transparent !important; box-shadow:none !important; }
+div[class*="st-key-energy360_genie_panel"] [data-testid="stForm"] [data-testid="stHorizontalBlock"] { gap: .4rem !important; align-items: center; }
 div[class*="st-key-energy360_genie_panel"] [data-testid="stFormSubmitButton"] > button {
-    background: linear-gradient(135deg,#0B3C75,#1E7FD0) !important; color:#fff !important; border:0 !important; justify-content:center; font-weight:800 !important; }
+    width: 40px !important; min-width: 40px !important; height: 40px !important; min-height: 40px !important; padding: 0 !important;
+    border-radius: 999px !important; background: linear-gradient(135deg,#0B3C75,#1E7FD0) !important; color:#fff !important; border:0 !important;
+    display:flex; align-items:center; justify-content:center; }
+div[class*="st-key-energy360_genie_panel"] [data-testid="stFormSubmitButton"] > button * { color:#fff !important; }
 /* The text box already submits with Enter; hide the hint that overlapped the placeholder. */
 div[class*="st-key-energy360_ai_launcher"] [data-testid="InputInstructions"],
 div[class*="st-key-energy360_genie_panel"] [data-testid="InputInstructions"] { display: none !important; }
@@ -6730,23 +6751,17 @@ def render_energy360_ai_assistant(page, start_d=None, end_d=None, state="All US"
             def _genie_reset():
                 st.session_state["energy360_ai_messages"] = []
                 st.session_state.pop("energy360_genie_conversation", None)
-            # The question box sits at the top so the newest answer is always visible right below it.
-            with st.container(key="energy360_genie_controls"):
-                with st.form("energy360_ai_chat_form", clear_on_submit=True):
-                    question = st.text_input("Ask a question", placeholder="Type your question here...", label_visibility="collapsed")
-                    submitted = st.form_submit_button("Send", use_container_width=True, icon=":material/send:")
-                _c_new, _c_close = st.columns([3, 2])
-                with _c_new:
-                    if use_genie and st.session_state["energy360_ai_messages"]:
-                        st.button("New conversation", key="energy360_genie_reset", icon=":material/add_comment:", on_click=_genie_reset)
-                with _c_close:
-                    with st.container(key="energy360_genie_close"):
-                        st.button("Close", key="energy360_genie_close_btn", icon=":material/close:", help="Close Genie",
-                                  on_click=_set_genie_open, args=(False,), use_container_width=True)
-            status_slot = st.empty()  # "thinking" banner shows here, right under the question box
-            msgs_box = st.container(key="energy360_genie_msgs", border=False)
+            # Top-right corner of the header: New conversation (left) and Close (right).
+            with st.container(key="energy360_genie_actions"):
+                if use_genie and st.session_state["energy360_ai_messages"]:
+                    st.button("", key="energy360_genie_reset", icon=":material/add_comment:", help="New conversation", on_click=_genie_reset)
+                with st.container(key="energy360_genie_close_btn"):
+                    st.button("", key="energy360_genie_close_btn_b", icon=":material/close:", help="Close Genie",
+                              on_click=_set_genie_open, args=(False,))
+            has_messages = bool(st.session_state["energy360_ai_messages"])
+            msgs_box = st.container(key="energy360_genie_chat" if has_messages else "energy360_genie_welcome")
             pending = None
-            if not st.session_state["energy360_ai_messages"]:
+            if not has_messages:
                 with msgs_box:
                     st.markdown('<div class="genie-welcome">Hi! I can answer questions from your Energy 360 data. Pick a suggestion or type your own.</div>'
                                 '<div class="genie-hint">Try asking</div>', unsafe_allow_html=True)
@@ -6758,6 +6773,13 @@ def render_energy360_ai_assistant(page, start_d=None, end_d=None, state="All US"
                     ]):
                         if st.button(sug, key=f"genie_sug_{i}", use_container_width=True, icon=":material/bolt:"):
                             pending = sug
+            # Message box at the bottom of the window, with the Send button inside it on the right.
+            with st.container(key="energy360_genie_bottom"):
+                status_slot = st.empty()  # "thinking" banner shows right above the message box
+                with st.form("energy360_ai_chat_form", clear_on_submit=True, border=False):
+                    _c_text, _c_send = st.columns([8, 1.3], vertical_alignment="center")
+                    question = _c_text.text_input("Ask a question", placeholder="Type your question here...", label_visibility="collapsed")
+                    submitted = _c_send.form_submit_button("", icon=":material/send:", help="Send")
             if pending:
                 question, submitted = pending, True
             if submitted and question.strip():
@@ -6783,32 +6805,26 @@ def render_energy360_ai_assistant(page, start_d=None, end_d=None, state="All US"
                         "role": "assistant", "content": "I couldn't reach the AI service. " + str(exc)
                     })
                 st.rerun(scope="fragment")
-            # Newest question and answer first, older ones below. Only this area scrolls.
+            # The middle area scrolls. Newest message is at the bottom, right above the message box.
             msgs = st.session_state["energy360_ai_messages"][-12:]
-            pairs, i = [], 0
-            while i < len(msgs):
-                if msgs[i].get("role") == "user" and i + 1 < len(msgs) and msgs[i + 1].get("role") != "user":
-                    pairs.append([(i, msgs[i]), (i + 1, msgs[i + 1])]); i += 2
-                else:
-                    pairs.append([(i, msgs[i])]); i += 1
             with msgs_box:
-                for pair in reversed(pairs):
-                    for idx, item in pair:
-                        with st.chat_message(item.get("role", "assistant")):
-                            st.markdown(item.get("content", ""))
-                            if item.get("table") is not None and len(item["table"]):
-                                # Table is hidden by default; tick the box at the end of the answer to view it.
-                                if st.checkbox("View table grid", value=False, key=f"energy360_genie_tbl_{idx}"):
-                                    st.dataframe(item["table"], use_container_width=True, hide_index=True)
-                            if item.get("role") == "assistant" and item.get("route_to") and item.get("route_to") != page:
-                                target = item["route_to"]
-                                st.button(
-                                    f"Go to {target}",
-                                    key=f"energy360_ai_route_{idx}_{target}",
-                                    on_click=_choose_page,
-                                    args=(target,),
-                                    use_container_width=True,
-                                )
+                for idx in reversed(range(len(msgs))):
+                    item = msgs[idx]
+                    with st.chat_message(item.get("role", "assistant")):
+                        st.markdown(item.get("content", ""))
+                        if item.get("table") is not None and len(item["table"]):
+                            # Table is hidden by default; tick the box at the end of the answer to view it.
+                            if st.checkbox("View table grid", value=False, key=f"energy360_genie_tbl_{idx}"):
+                                st.dataframe(item["table"], use_container_width=True, hide_index=True)
+                        if item.get("role") == "assistant" and item.get("route_to") and item.get("route_to") != page:
+                            target = item["route_to"]
+                            st.button(
+                                f"Go to {target}",
+                                key=f"energy360_ai_route_{idx}_{target}",
+                                on_click=_choose_page,
+                                args=(target,),
+                                use_container_width=True,
+                            )
 
 
 # ------------------------- App entry -------------------------
