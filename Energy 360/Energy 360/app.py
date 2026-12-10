@@ -452,12 +452,12 @@ div[class*="st-key-energy360_genie_panel"] {
 [data-testid="stLayoutWrapper"]:has(> div[class*="st-key-energy360_genie_actions"]) { position: static !important; height: 0; margin: 0; overflow: visible; }
 div[class*="st-key-energy360_genie_actions"] { position: absolute !important; top: 16px; right: 14px; width: auto !important; z-index: 30;
     display: flex !important; flex-direction: row !important; gap: 8px !important; }
-div[class*="st-key-energy360_genie_actions"] button { width: 38px !important; min-width: 38px !important; height: 38px !important; min-height: 38px !important;
+div[class*="st-key-energy360_genie_actions"] button { width: 32px !important; min-width: 32px !important; height: 32px !important; min-height: 32px !important;
     padding: 0 !important; border-radius: 999px !important; background: transparent !important; border: 0 !important; box-shadow: none !important;
     display:flex; align-items:center; justify-content:center; }
 div[class*="st-key-energy360_genie_actions"] button, div[class*="st-key-energy360_genie_actions"] button * { color: #FFFFFF !important; }
 div[class*="st-key-energy360_genie_actions"] button:hover { background: rgba(255,255,255,.22) !important; transform: none; }
-div[class*="st-key-energy360_genie_actions"] button span[data-testid="stIconMaterial"] { font-size: 26px !important; }
+div[class*="st-key-energy360_genie_actions"] button span[data-testid="stIconMaterial"] { font-size: 20px !important; }
 /* Middle area: the only part that scrolls. Newest message sits at the bottom, right above the message box. */
 [data-testid="stLayoutWrapper"]:has(> div[class*="st-key-energy360_genie_chat"]),
 [data-testid="stLayoutWrapper"]:has(> div[class*="st-key-energy360_genie_welcome"]) { flex: 1 1 0 !important; min-height: 0 !important; display: flex !important; flex-direction: column !important; }
