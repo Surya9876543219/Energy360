@@ -450,7 +450,7 @@ div[class*="st-key-energy360_genie_panel"] {
 .genie-sub { font-size:.8rem; opacity:.9; margin-top:3px; }
 /* New conversation and Close sit in the top-right corner of the header */
 [data-testid="stLayoutWrapper"]:has(> div[class*="st-key-energy360_genie_actions"]) { position: static !important; height: 0; margin: 0; overflow: visible; }
-div[class*="st-key-energy360_genie_actions"] { position: absolute !important; top: 16px; right: 14px; width: auto !important; z-index: 30;
+div[class*="st-key-energy360_genie_actions"] { position: absolute !important; top: 24px; right: 14px; width: auto !important; z-index: 30;
     display: flex !important; flex-direction: row !important; gap: 8px !important; }
 div[class*="st-key-energy360_genie_actions"] button { width: 32px !important; min-width: 32px !important; height: 32px !important; min-height: 32px !important;
     padding: 0 !important; border-radius: 999px !important; background: transparent !important; border: 0 !important; box-shadow: none !important;
@@ -6748,7 +6748,7 @@ def render_energy360_ai_assistant(page, start_d=None, end_d=None, state="All US"
             st.markdown(
                 f'<div class="genie-header"><div class="genie-avatar">&#10024;</div><div>'
                 f'<div class="genie-title">Ask {_name}</div>'
-                f'<div class="genie-sub">Ask about energy cost, usage, bills, compliance or assets in plain English</div></div></div>',
+                f'</div></div>',
                 unsafe_allow_html=True)
             def _genie_reset():
                 st.session_state["energy360_ai_messages"] = []
@@ -6765,8 +6765,7 @@ def render_energy360_ai_assistant(page, start_d=None, end_d=None, state="All US"
             pending = None
             if not has_messages:
                 with msgs_box:
-                    st.markdown('<div class="genie-welcome">Hi! I can answer questions from your Energy 360 data. Pick a suggestion or type your own.</div>'
-                                '<div class="genie-hint">Try asking</div>', unsafe_allow_html=True)
+                    st.markdown('<div class="genie-hint">Try asking</div>', unsafe_allow_html=True)
                     for i, sug in enumerate([
                         "Which property has the highest energy cost?",
                         "Show monthly electricity usage for the last 12 months",
