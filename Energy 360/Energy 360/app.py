@@ -452,13 +452,12 @@ div[class*="st-key-energy360_genie_panel"] {
 [data-testid="stLayoutWrapper"]:has(> div[class*="st-key-energy360_genie_actions"]) { position: static !important; height: 0; margin: 0; overflow: visible; }
 div[class*="st-key-energy360_genie_actions"] { position: absolute !important; top: 16px; right: 14px; width: auto !important; z-index: 30;
     display: flex !important; flex-direction: row !important; gap: 8px !important; }
-div[class*="st-key-energy360_genie_actions"] button { width: 40px !important; min-width: 40px !important; height: 40px !important; min-height: 40px !important;
-    padding: 0 !important; border-radius: 999px !important; background: #FFFFFF !important; border: 0 !important;
-    box-shadow: 0 2px 8px rgba(0,0,0,.22); display:flex; align-items:center; justify-content:center; }
-div[class*="st-key-energy360_genie_actions"] button, div[class*="st-key-energy360_genie_actions"] button * { color: #0B3C75 !important; }
-div[class*="st-key-energy360_genie_actions"] [class*="st-key-energy360_genie_close_btn"] button, div[class*="st-key-energy360_genie_actions"] [class*="st-key-energy360_genie_close_btn"] button * { color: #B42318 !important; }
-div[class*="st-key-energy360_genie_actions"] button:hover { transform: scale(1.08); }
-div[class*="st-key-energy360_genie_actions"] button span[data-testid="stIconMaterial"] { font-size: 22px !important; }
+div[class*="st-key-energy360_genie_actions"] button { width: 38px !important; min-width: 38px !important; height: 38px !important; min-height: 38px !important;
+    padding: 0 !important; border-radius: 999px !important; background: transparent !important; border: 0 !important; box-shadow: none !important;
+    display:flex; align-items:center; justify-content:center; }
+div[class*="st-key-energy360_genie_actions"] button, div[class*="st-key-energy360_genie_actions"] button * { color: #FFFFFF !important; }
+div[class*="st-key-energy360_genie_actions"] button:hover { background: rgba(255,255,255,.22) !important; transform: none; }
+div[class*="st-key-energy360_genie_actions"] button span[data-testid="stIconMaterial"] { font-size: 26px !important; }
 /* Middle area: the only part that scrolls. Newest message sits at the bottom, right above the message box. */
 [data-testid="stLayoutWrapper"]:has(> div[class*="st-key-energy360_genie_chat"]),
 [data-testid="stLayoutWrapper"]:has(> div[class*="st-key-energy360_genie_welcome"]) { flex: 1 1 0 !important; min-height: 0 !important; display: flex !important; flex-direction: column !important; }
@@ -491,11 +490,13 @@ div[class*="st-key-energy360_genie_panel"] [data-testid="stForm"] [data-testid="
 div[class*="st-key-energy360_genie_panel"] [data-testid="stForm"] [data-baseweb="input"],
 div[class*="st-key-energy360_genie_panel"] [data-testid="stForm"] [data-baseweb="base-input"] { border:0 !important; background:transparent !important; box-shadow:none !important; }
 div[class*="st-key-energy360_genie_panel"] [data-testid="stForm"] [data-testid="stHorizontalBlock"] { gap: .4rem !important; align-items: center; }
-div[class*="st-key-energy360_genie_panel"] [data-testid="stFormSubmitButton"] > button {
+div[class*="st-key-energy360_genie_panel"] [data-testid="stFormSubmitButton"] button {
     width: 40px !important; min-width: 40px !important; height: 40px !important; min-height: 40px !important; padding: 0 !important;
-    border-radius: 999px !important; background: linear-gradient(135deg,#0B3C75,#1E7FD0) !important; color:#fff !important; border:0 !important;
+    border-radius: 999px !important; background: transparent !important; border: 0 !important; box-shadow: none !important;
     display:flex; align-items:center; justify-content:center; }
-div[class*="st-key-energy360_genie_panel"] [data-testid="stFormSubmitButton"] > button * { color:#fff !important; }
+div[class*="st-key-energy360_genie_panel"] [data-testid="stFormSubmitButton"] button, div[class*="st-key-energy360_genie_panel"] [data-testid="stFormSubmitButton"] button * { color:#1E7FD0 !important; }
+div[class*="st-key-energy360_genie_panel"] [data-testid="stFormSubmitButton"] button span[data-testid="stIconMaterial"] { font-size: 26px !important; }
+div[class*="st-key-energy360_genie_panel"] [data-testid="stFormSubmitButton"] button:hover { background:#E8F2FC !important; }
 /* The text box already submits with Enter; hide the hint that overlapped the placeholder. */
 div[class*="st-key-energy360_ai_launcher"] [data-testid="InputInstructions"],
 div[class*="st-key-energy360_genie_panel"] [data-testid="InputInstructions"] { display: none !important; }
@@ -6754,7 +6755,7 @@ def render_energy360_ai_assistant(page, start_d=None, end_d=None, state="All US"
             # Top-right corner of the header: New conversation (left) and Close (right).
             with st.container(key="energy360_genie_actions"):
                 if use_genie and st.session_state["energy360_ai_messages"]:
-                    st.button("", key="energy360_genie_reset", icon=":material/add_comment:", help="New conversation", on_click=_genie_reset)
+                    st.button("", key="energy360_genie_reset", icon=":material/refresh:", help="New conversation", on_click=_genie_reset)
                 with st.container(key="energy360_genie_close_btn"):
                     st.button("", key="energy360_genie_close_btn_b", icon=":material/close:", help="Close Genie",
                               on_click=_set_genie_open, args=(False,))
