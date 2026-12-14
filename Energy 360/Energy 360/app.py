@@ -5292,43 +5292,29 @@ def _render_contract_approvals():
     for c in table.columns:
         if "date" in c or c.endswith("_at"):
             table[c] = pd.to_datetime(table[c], errors="coerce").dt.strftime("%Y-%m-%d").fillna("")
-    st.dataframe(table.rename(columns=lambda c: c.replace("_", " ").title()), hide_index=True, use_container_width=True)
-
-    pending = shown[shown["approval_status"].astype(str) == "Pending"]
-    if pending.empty:
+    is_pending = (shown["approval_status"].astype(str) == "Pending").values
+    table = table.rename(columns=lambda c: c.replace("_", " ").title())
+    if not is_pending.any():
+        st.dataframe(table, hide_index=True, use_container_width=True)
         return
-    st.markdown("#### Decide on requests")
-    st.caption("Tick the requests you want, then approve or reject just those. Unticked requests stay waiting.")
-    pending = pending.sort_values("requested_at") if "requested_at" in pending.columns else pending
-
-    def _change_text(r):
-        if str(r["request_type"]).startswith("New"):
-            return f"New contract {str(r['requested_start_date'])[:10]} to {str(r['requested_end_date'])[:10]}"
-        return (f"{str(r['current_start_date'])[:10]} to {str(r['current_end_date'])[:10]}  ->  "
-                f"{str(r['requested_start_date'])[:10]} to {str(r['requested_end_date'])[:10]}")
-
+    st.caption("Tick the waiting requests you want, then approve or reject just those. Unticked requests stay waiting.")
     sel_all = st.checkbox("Select all waiting requests", key="capr_select_all")
-    pick = pd.DataFrame({
-        "Select": [sel_all] * len(pending),
-        "Request": pending["request_type"].astype(str).values,
-        "Property": pending["property_name"].astype(str).values if "property_name" in pending.columns else "",
-        "Meter": pending["meter_number"].fillna("").astype(str).values if "meter_number" in pending.columns else "",
-        "Contract": pending["contract_number"].astype(str).values,
-        "Change": [_change_text(r) for _, r in pending.iterrows()],
-        "Requested by": pending["requested_by"].astype(str).values,
-        "Requested on": [str(v)[:16] for v in pending["requested_at"]],
-    })
+    table.insert(0, "Select", [bool(sel_all and p) for p in is_pending])
     edited = st.data_editor(
-        pick, hide_index=True, use_container_width=True, key=f"capr_pick_{view}_{len(pending)}_{int(sel_all)}",
-        disabled=[c for c in pick.columns if c != "Select"],
+        table, hide_index=True, use_container_width=True, key=f"capr_pick_{view}_{len(table)}_{int(sel_all)}",
+        disabled=[c for c in table.columns if c != "Select"],
         column_config={"Select": st.column_config.CheckboxColumn("Select", width="small")})
-    chosen = pending.iloc[[i for i, v in enumerate(edited["Select"].tolist()) if v]]
+    flags = edited["Select"].tolist()
+    chosen = shown.iloc[[i for i, v in enumerate(flags) if v and is_pending[i]]]
+    if chosen.empty and any(flags):
+        st.caption("Only requests that are still waiting can be approved or rejected.")
     if len(chosen) > 1:
         dup = chosen.groupby(chosen["contract_number"].astype(str)).size()
         dup = dup[dup > 1]
         if not dup.empty:
             st.warning("More than one change is ticked for " + ", ".join(dup.index) +
                        ". They are applied oldest first, so the newest ticked change is what stays.")
+    chosen = chosen.sort_values("requested_at") if "requested_at" in chosen.columns else chosen
     note = st.text_input("Note (optional, saved with each decision)", key="capr_note_bulk")
     b1, b2, _ = st.columns([1.2, 1.2, 3])
     for label, flag, icon, kind in (("Approve selected", True, ":material/check_circle:", "primary"),
