@@ -2795,6 +2795,28 @@ def render_crud_entity(entity, title, property_id):
                 pass
         return str(value)
 
+    # Flag bills that sit next to a period with no bill on the same utility account.
+    gap_flags = {}
+    if is_bills and {"utility_account_id", "bill_period_start", "bill_period_end"} <= set(rows.columns):
+        try:
+            g = rows[[key_col, "utility_account_id", "bill_period_start", "bill_period_end"]].copy()
+            g["_s"], g["_e"] = pd.to_datetime(g["bill_period_start"], errors="coerce"), pd.to_datetime(g["bill_period_end"], errors="coerce")
+            g = g.dropna(subset=["_s", "_e"])
+            for _acct, grp in g.groupby(g["utility_account_id"].astype(str)):
+                grp = grp.sort_values("_s")
+                prev = None
+                for _, cur in grp.iterrows():
+                    if prev is not None and (cur["_s"] - prev["_e"]).days > 2:
+                        a, b = (prev["_e"] + pd.Timedelta(days=1)).date(), (cur["_s"] - pd.Timedelta(days=1)).date()
+                        text = f"Missing bill: no bill covers {a} to {b} on this utility account"
+                        for rid in (str(prev[key_col]), str(cur[key_col])):
+                            gap_flags[rid] = (gap_flags.get(rid, "") + "; " if rid in gap_flags else "") + text
+                    if prev is None or cur["_e"] > prev["_e"]:
+                        prev = cur
+        except Exception:
+            gap_flags = {}
+    _flag_field = "bill_number" if "bill_number" in _layout else next((t for t in _layout if t not in ("record", "actions")), None)
+
     with st.container(key=_table_key):
         header_cols = st.columns(column_weights, gap=0)
         _lbl_by_key = dict(present_columns)
@@ -2834,6 +2856,9 @@ def render_crud_entity(entity, title, property_id):
                     _inner = f'<span class="bill-badge {_tone}">{html.escape(display)}</span>'
                 else:
                     _inner = html.escape(display)
+                if field == _flag_field and record_id in gap_flags:
+                    _inner = (f'<span title="{html.escape(gap_flags[record_id], quote=True)}" '
+                              f'style="color:#C62828;cursor:help;font-weight:700;margin-right:5px">&#9873;</span>' + _inner)
                 with row_cols[idx]:
                     st.markdown(f'<div class="bill-grid-cell {_cls}" title="{html.escape(display)}">{_inner}</div>', unsafe_allow_html=True)
 
@@ -3084,7 +3109,7 @@ def filters():
             "Energy Cost & Trading",
         ]),
         ("INSIGHTS", ["Benchmarking", "Geographical Analysis", "Reports & Insights"]),
-        ("DASHBOARD", ["Energy 360 Dashboard"]),
+        ("POWER BI", ["Dashboard"]),
     ]
     if "active_energy_page" not in st.session_state:
         st.session_state["active_energy_page"] = "Executive Dashboard"
@@ -3102,9 +3127,9 @@ def filters():
                 icon = {
                     "Executive Dashboard":"◉", "Energy Generation":"▥",
                     "Transmission & Distribution":"⚡", "Energy Consumption":"♧",
-                    "Property Energy Management":"⌂", "Energy Compliance":"▣", "Budgets / Savings":"▤", "Contract Portfolio":"▤", "Service Confirmations":"✔", "Benchmarking":"≋", "Bill Import":"⇪", "Energy 360 Dashboard":"▦", "Asset Management":"⚙", "Forecasting & Analytics":"⌁",
+                    "Property Energy Management":"⌂", "Energy Compliance":"▣", "Budgets / Savings":"▤", "Contract Portfolio":"▤", "Service Confirmations":"✔", "Benchmarking":"≋", "Bill Import":"⇪", "Dashboard":"▦", "Asset Management":"⚙", "Forecasting & Analytics":"⌁",
                     "Sustainability":"❧", "Energy Cost & Trading":"▤",
-                    "Geographical Analysis":"⌖", "Reports & Insights":"▣", "Energy 360 Dashboard":"▦",
+                    "Geographical Analysis":"⌖", "Reports & Insights":"▣", "Dashboard":"▦",
                 }.get(page_name, "•")
                 st.button(
                     f"{icon}   {page_name}",
@@ -3305,8 +3330,8 @@ _HERO_ICONS = {
     "Energy Compliance": '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6l-8-3z"/><path d="m9 12 2 2 4-4"/>',
     "Budgets / Savings": '<circle cx="12" cy="12" r="9"/><path d="M14.5 9.2c-.4-.8-1.300-1.200-2.500-1.200-1.500 0-2.500.7-2.500 1.800 0 2.400 5 1.200 5 3.600 0 1.100-1.100 1.800-2.500 1.800-1.200 0-2.100-.4-2.500-1.200M12 6.500v1.500M12 16v1.500"/>',
     "Contract Portfolio": '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h6"/>',
-    "Energy 360 Dashboard": '<rect x="4" y="12" width="4" height="8" rx="1"/><rect x="10" y="7" width="4" height="13" rx="1"/><rect x="16" y="3" width="4" height="17" rx="1"/>',
-    "Energy 360 Dashboard": '<rect x="4" y="12" width="4" height="8" rx="1"/><rect x="10" y="7" width="4" height="13" rx="1"/><rect x="16" y="3" width="4" height="17" rx="1"/>',
+    "Dashboard": '<rect x="4" y="12" width="4" height="8" rx="1"/><rect x="10" y="7" width="4" height="13" rx="1"/><rect x="16" y="3" width="4" height="17" rx="1"/>',
+    "Dashboard": '<rect x="4" y="12" width="4" height="8" rx="1"/><rect x="10" y="7" width="4" height="13" rx="1"/><rect x="16" y="3" width="4" height="17" rx="1"/>',
     "Benchmarking": '<path d="M5 20V10M12 20V4M19 20v-7"/><path d="M3 20h18"/>',
     "Service Confirmations": '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/>',
     "Bill Import": '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',
@@ -3345,11 +3370,11 @@ def render_hero(page):
         "Energy Compliance": "Track property energy, water and emissions performance against applicable building benchmarking and performance requirements.",
         "Budgets / Savings": "Compare approved property energy budgets with actual costs and monitor planned and realized savings initiatives.",
         "Contract Portfolio": "Complete contract register across all properties and meters, with duration and expiry monitoring.",
-        "Energy 360 Dashboard": "Interactive Energy 360 dashboard.",
+        "Dashboard": "Interactive Energy 360 dashboard.",
         "Benchmarking": "Compare properties on energy, cost and emissions per square foot, against the portfolio median and last year.",
         "Service Confirmations": "Which properties have confirmed your services, which are pending, and which have not been approached.",
         "Bill Import": "Pick a Databricks folder and every bill PDF in it is filed under its property, account, meter and commodity.",
-        "Energy 360 Dashboard": "Your Energy 360 dashboard, embedded in the app.",
+        "Dashboard": "Your Energy 360 dashboard, embedded in the app.",
         "Asset Management": "Monitor energy assets, operational health, performance and maintenance indicators.",
         "Forecasting & Analytics": "Explore energy trends, historical performance and analytical insights for better planning.",
         "Sustainability": "Track carbon emissions, clean energy contribution and sustainability performance.",
@@ -5316,7 +5341,7 @@ def _powerbi_url_ok(url):
 
 
 def render_powerbi():
-    page_heading("Energy 360 Dashboard", "Your Energy 360 dashboard, embedded in the app.")
+    page_heading("Dashboard", "Your Energy 360 dashboard, embedded in the app.")
     url = (os.getenv("ENERGY360_POWERBI_URL") or st.session_state.get("powerbi_url_override") or "").strip()
     if not url:
         st.info("No Power BI report is linked yet. Paste the report's embed link below to show it here for this session. "
@@ -5360,7 +5385,7 @@ def _powerbi_embed_url(text):
 
 
 def render_powerbi_report():
-    page_heading("Energy 360 Dashboard", "Interactive Energy 360 dashboard.")
+    page_heading("Dashboard", "Interactive Energy 360 dashboard.")
     pasted = _powerbi_embed_url(st.session_state.get("powerbi_embed_input", ""))
     embed = POWERBI_EMBED_URL or pasted
     if embed:
@@ -6605,7 +6630,7 @@ AI_PAGE_MAP = {
     "Benchmarking": "Benchmarking",
     "Service Confirmations": "Service Confirmations",
     "Bill Import": "Bill Import",
-    "Energy 360 Dashboard": "Energy 360 Dashboard",
+    "Dashboard": "Dashboard",
     "Energy Generation": "Energy Generation",
     "Transmission & Distribution": "Transmission & Distribution",
     "Energy Consumption": "Energy Consumption",
@@ -7104,8 +7129,8 @@ try:
     elif page=="Benchmarking": render_benchmarking()
     elif page=="Service Confirmations": render_service_confirmations()
     elif page=="Bill Import": render_bill_import()
-    elif page=="Energy 360 Dashboard": render_powerbi_report()
-    elif page=="Energy 360 Dashboard": render_powerbi()
+    elif page=="Dashboard": render_powerbi_report()
+    elif page=="Dashboard": render_powerbi()
     elif page=="Asset Management": render_assets(start_d,end_d,state)
     elif page=="Forecasting & Analytics": render_forecasting(start_d,end_d,state)
     elif page=="Sustainability": render_sustainability(start_d,end_d,state)
