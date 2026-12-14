@@ -5261,6 +5261,7 @@ def render_bill_import():
     _render_bill_import_page()
 
 
+@st.fragment
 def _render_contract_approvals():
     """Requests sent from Property Energy Management. Approving applies the change to the contract tables."""
     notice = st.session_state.pop("contract_decision_notice", None)
