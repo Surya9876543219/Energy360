@@ -5297,31 +5297,60 @@ def _render_contract_approvals():
     pending = shown[shown["approval_status"].astype(str) == "Pending"]
     if pending.empty:
         return
-    st.markdown("#### Decide on a request")
-    for _, r in pending.iterrows():
-        rid = str(r["approval_id"])
-        title = f"{r['request_type']}: {r['contract_number']} · {r['property_name']}"
-        with st.expander(title, expanded=len(pending) <= 3):
-            if str(r["request_type"]).startswith("New"):
-                st.write(f"New {str(r['scope']).lower()} contract **{r['contract_name']}** with {r['supplier_name']} "
-                         f"({r['commodity_name']}), {str(r['requested_start_date'])[:10]} to {str(r['requested_end_date'])[:10]}.")
+    st.markdown("#### Decide on requests")
+    st.caption("Tick the requests you want, then approve or reject just those. Unticked requests stay waiting.")
+    pending = pending.sort_values("requested_at") if "requested_at" in pending.columns else pending
+
+    def _change_text(r):
+        if str(r["request_type"]).startswith("New"):
+            return f"New contract {str(r['requested_start_date'])[:10]} to {str(r['requested_end_date'])[:10]}"
+        return (f"{str(r['current_start_date'])[:10]} to {str(r['current_end_date'])[:10]}  ->  "
+                f"{str(r['requested_start_date'])[:10]} to {str(r['requested_end_date'])[:10]}")
+
+    sel_all = st.checkbox("Select all waiting requests", key="capr_select_all")
+    pick = pd.DataFrame({
+        "Select": [sel_all] * len(pending),
+        "Request": pending["request_type"].astype(str).values,
+        "Property": pending["property_name"].astype(str).values if "property_name" in pending.columns else "",
+        "Meter": pending["meter_number"].fillna("").astype(str).values if "meter_number" in pending.columns else "",
+        "Contract": pending["contract_number"].astype(str).values,
+        "Change": [_change_text(r) for _, r in pending.iterrows()],
+        "Requested by": pending["requested_by"].astype(str).values,
+        "Requested on": [str(v)[:16] for v in pending["requested_at"]],
+    })
+    edited = st.data_editor(
+        pick, hide_index=True, use_container_width=True, key=f"capr_pick_{view}_{len(pending)}_{int(sel_all)}",
+        disabled=[c for c in pick.columns if c != "Select"],
+        column_config={"Select": st.column_config.CheckboxColumn("Select", width="small")})
+    chosen = pending.iloc[[i for i, v in enumerate(edited["Select"].tolist()) if v]]
+    if len(chosen) > 1:
+        dup = chosen.groupby(chosen["contract_number"].astype(str)).size()
+        dup = dup[dup > 1]
+        if not dup.empty:
+            st.warning("More than one change is ticked for " + ", ".join(dup.index) +
+                       ". They are applied oldest first, so the newest ticked change is what stays.")
+    note = st.text_input("Note (optional, saved with each decision)", key="capr_note_bulk")
+    b1, b2, _ = st.columns([1.2, 1.2, 3])
+    for label, flag, icon, kind in (("Approve selected", True, ":material/check_circle:", "primary"),
+                                    ("Reject selected", False, ":material/cancel:", "secondary")):
+        if (b1 if flag else b2).button(f"{label} ({len(chosen)})", icon=icon, type=kind, key=f"capr_bulk_{'ok' if flag else 'no'}",
+                                       use_container_width=True, disabled=chosen.empty):
+            done, errors = 0, []
+            for _, r in chosen.iterrows():
+                try:
+                    data_client().decide_contract_request(str(r["approval_id"]), flag, _current_user(), note)
+                    done += 1
+                except DataAccessError as exc:
+                    errors.append(f"{r['contract_number']}: {exc}")
+            st.cache_data.clear()
+            clear_property_crud_cache()
+            if done:
+                st.session_state["contract_decision_notice"] = (
+                    f"{done} request(s) approved and saved to all pages." if flag else f"{done} request(s) rejected. No changes were made.")
+            if errors:
+                st.error("\n".join(errors))
             else:
-                st.write(f"Change **{r['contract_name']}**: {str(r['current_start_date'])[:10]} to {str(r['current_end_date'])[:10]}"
-                         f"  ➜  **{str(r['requested_start_date'])[:10]} to {str(r['requested_end_date'])[:10]}**")
-            st.caption(f"Requested by {r['requested_by']} on {str(r['requested_at'])[:16]}")
-            note = st.text_input("Note (optional)", key=f"capr_note_{rid}")
-            b1, b2, _ = st.columns([1, 1, 3])
-            for label, flag, icon, kind in (("Approve", True, ":material/check_circle:", "primary"), ("Reject", False, ":material/cancel:", "secondary")):
-                if (b1 if flag else b2).button(label, icon=icon, type=kind, key=f"capr_{'ok' if flag else 'no'}_{rid}", use_container_width=True):
-                    try:
-                        data_client().decide_contract_request(rid, flag, _current_user(), note)
-                        st.cache_data.clear()
-                        clear_property_crud_cache()
-                        st.session_state["contract_decision_notice"] = (
-                            f"{r['contract_number']} approved and saved to all pages." if flag else f"{r['contract_number']} rejected. No changes were made.")
-                        st.rerun()
-                    except DataAccessError as exc:
-                        st.error(str(exc))
+                st.rerun()
 
 
 def _render_contract_direct_edit():
