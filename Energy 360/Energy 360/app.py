@@ -5298,8 +5298,6 @@ def _render_contract_approvals():
     if not is_pending.any():
         st.dataframe(table, hide_index=True, use_container_width=True)
         return
-    st.caption("Tick the waiting requests you want, then approve or reject just those. Unticked requests stay waiting. "
-               "If more than one change is ticked for the same contract they are applied oldest first, so the newest one stays.")
     table.insert(0, "Select", [False] * len(table))
     # Inside a form, ticking a box does not reload anything; the page only works when a button is pressed.
     with st.form(f"capr_form_{view}", border=False):
@@ -5318,6 +5316,13 @@ def _render_contract_approvals():
         if chosen.empty:
             st.warning("Tick at least one waiting request first.")
             return
+        if flag:
+            key = chosen["contract_number"].astype(str) + " / " + (chosen["meter_number"].fillna("").astype(str) if "meter_number" in chosen.columns else "")
+            dup = sorted(set(key[key.duplicated(keep=False)]))
+            if dup:
+                st.error("Only one change can be approved per contract. You ticked more than one for: " + ", ".join(dup) +
+                         ". Untick the extras and approve again.")
+                return
         chosen = chosen.sort_values("requested_at") if "requested_at" in chosen.columns else chosen
         done, errors = 0, []
         for _, r in chosen.iterrows():
