@@ -283,6 +283,7 @@ if not getattr(st.dataframe, "_energy360_pretty", False):
 
     def _pretty_subheader(body, *args, **kwargs):
         try:
+            body = _title_case_heading(body) if isinstance(body, str) else body
             st.session_state["_last_subheader"] = str(body)
         except Exception:
             pass
@@ -291,6 +292,9 @@ if not getattr(st.dataframe, "_energy360_pretty", False):
     def _pretty_plotly_chart(figure_or_data=None, *args, **kwargs):
         try:
             title = getattr(getattr(figure_or_data.layout, "title", None), "text", None)
+            if title and not str(title).startswith("<b>"):
+                title = _title_case_heading(title)
+                figure_or_data.update_layout(title_text=title)
             if title:
                 head = st.session_state.get("_last_subheader", "")
                 a, b = _title_words(title), _title_words(head)
@@ -307,7 +311,31 @@ if not getattr(st.dataframe, "_energy360_pretty", False):
         kwargs.setdefault("config", {"displayModeBar": False})
         return _orig_st_plotly_chart(figure_or_data, *args, **kwargs)
 
+    _orig_st_markdown = st.markdown
+
+    def _title_case_heading(text):
+        """Title Case for short headings; keeps words that already have capitals and leaves sentences alone."""
+        t = re.sub(r"square\s+f(?:oo|ee)t", "Sqft", str(text), flags=re.I)
+        words = t.split(" ")
+        if len(words) > 12 or t.rstrip().endswith("."):
+            return t
+        def _one(w, first):
+            m = re.fullmatch(r"([^A-Za-z]*)([a-z]+)([^A-Za-z]*)", w)
+            return m.group(1) + _label_word(m.group(2), first) + m.group(3) if m else w
+        return " ".join(_one(w, i == 0) for i, w in enumerate(words))
+
+    def _pretty_markdown(body=None, *args, **kwargs):
+        try:
+            if isinstance(body, str) and "\n" not in body and "<" not in body:
+                m = re.fullmatch(r"(#{1,6}\s+)(.+)", body) or re.fullmatch(r"(\*\*)([^*]+)(\*\*)", body)
+                if m:
+                    body = m.group(1) + _title_case_heading(m.group(2)) + (m.group(3) if m.lastindex == 3 else "")
+        except Exception:
+            pass
+        return _orig_st_markdown(body, *args, **kwargs)
+
     _pretty_dataframe._energy360_pretty = True
+    st.markdown = _pretty_markdown
     st.dataframe = _pretty_dataframe
     st.plotly_chart = _pretty_plotly_chart
     st.subheader = _pretty_subheader
@@ -2164,6 +2192,7 @@ def _upload_duplicates_dialog(property_id, dups, pending_key):
         st.rerun()
 
 
+@st.fragment
 def _render_bill_pdf_manager(property_id):
     _keep_dialogs_clear_of_sidebar()
     st.markdown("#### Bill PDF Documents")
