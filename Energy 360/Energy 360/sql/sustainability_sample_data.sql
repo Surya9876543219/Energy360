@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS fact_property_certification (
     score_value      DOUBLE,           -- numeric score where one exists (ENERGY STAR 1-100)
     awarded_date     DATE,
     expiry_date      DATE,
-    cert_status      STRING,           -- Active, Expiring Soon, In Progress, Not Certified
+    cert_status      STRING,           -- Active, Expiring Soon, Expired, In Progress, Not Certified (the app recalculates this from expiry_date, so this value is only a default)
     data_source      STRING
 ) USING DELTA;
 
@@ -180,9 +180,9 @@ INSERT INTO fact_property_sustainability_monthly VALUES
 INSERT INTO fact_property_certification VALUES
 ('CERT-HOU-01','PROP-HOU-001','LEED','Gold',NULL,DATE'2022-06-15',DATE'2027-06-14','Active','Sample data'),
 ('CERT-HOU-02','PROP-HOU-001','ENERGY STAR','Score 78',78,DATE'2026-03-01',DATE'2027-02-28','Active','Sample data'),
-('CERT-DAL-03','PROP-DAL-001','ENERGY STAR','Score 61',61,DATE'2025-03-01',DATE'2026-02-28','Expiring Soon','Sample data'),
+('CERT-DAL-03','PROP-DAL-001','ENERGY STAR','Score 61',61,DATE'2025-03-01',DATE'2026-02-28','Expired','Sample data'),
 ('CERT-PHX-04','PROP-PHX-001','ENERGY STAR','Score 68',68,DATE'2026-03-01',DATE'2027-02-28','Active','Sample data'),
-('CERT-PHX-05','PROP-PHX-001','LEED','Silver',NULL,DATE'2021-09-10',DATE'2026-09-09','Expiring Soon','Sample data'),
+('CERT-PHX-05','PROP-PHX-001','LEED','Silver',NULL,DATE'2021-09-10',DATE'2026-09-09','Expired','Sample data'),
 ('CERT-CHI-06','PROP-CHI-001','ENERGY STAR','Score 82',82,DATE'2026-03-01',DATE'2027-02-28','Active','Sample data'),
 ('CERT-CHI-07','PROP-CHI-001','Fitwel','2 Star',NULL,DATE'2024-05-20',DATE'2027-05-19','Active','Sample data'),
 ('CERT-NYC-08','PROP-NYC-001','LEED','Platinum',NULL,DATE'2023-11-02',DATE'2028-11-01','Active','Sample data'),

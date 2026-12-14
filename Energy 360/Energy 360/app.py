@@ -4541,6 +4541,46 @@ def _get_sus_table(name):
     return None if df is None or df.empty else df
 
 
+def _certification_lifecycle(certs):
+    """Work out each certification's status from its expiry date and today's date, so it never depends on the stored cert_status."""
+    if certs is None or certs.empty:
+        return certs
+    df = certs.copy()
+    today = pd.Timestamp.today().normalize()
+    expiry = pd.to_datetime(df["expiry_date"], errors="coerce")
+    awarded = pd.to_datetime(df["awarded_date"], errors="coerce")
+    stored = df["cert_status"].astype(str).str.strip() if "cert_status" in df.columns else pd.Series("", index=df.index)
+    days = (expiry - today).dt.days
+    status = []
+    for i in df.index:
+        d, ex, aw, old = days[i], expiry[i], awarded[i], stored[i]
+        if pd.isna(ex):
+            # No expiry date: keep In Progress / Not Certified, otherwise it is still being worked on.
+            status.append(old if old in ("In Progress", "Not Certified") else ("In Progress" if pd.isna(aw) else "Active"))
+        elif pd.isna(aw) and old in ("In Progress", "Not Certified"):
+            status.append(old)
+        elif d < 0:
+            status.append("Expired")
+        elif d <= 30:
+            status.append("Expiring Soon")
+        else:
+            status.append("Active")
+    df["cert_status"] = status
+    df["days_to_expiry"] = days
+    return df
+
+
+def _cert_days_text(status, days):
+    if pd.isna(days):
+        return "—"
+    days = int(days)
+    if status == "Expired":
+        return f"Expired {abs(days):,} day{'s' if abs(days) != 1 else ''} ago"
+    if days == 0:
+        return "Expires today"
+    return f"{days:,} day{'s' if days != 1 else ''} left"
+
+
 def get_sustainability_monthly():
     df = _get_sus_table("fact_property_sustainability_monthly")
     if df is None:
@@ -4562,7 +4602,7 @@ def render_sustainability(start_d, end_d, state):
     area = energy.drop_duplicates("property_id")["gross_area_sqft"].sum()
     green = _filter_site_data(get_sustainability_monthly(), energy)
     goals = _get_sus_table("fact_property_sustainability_goal")
-    certs = _get_sus_table("fact_property_certification")
+    certs = _certification_lifecycle(_get_sus_table("fact_property_certification"))
     if prop != "All Properties":
         if goals is not None: goals = goals[goals["property_name"].astype(str) == prop]
         if certs is not None: certs = certs[certs["property_name"].astype(str) == prop]
@@ -4678,11 +4718,32 @@ def render_sustainability(start_d, end_d, state):
                      use_container_width=True, hide_index=True)
     if certs is not None and not certs.empty:
         st.markdown("### Green certifications")
-        ct = certs[["property_name", "certification", "level_or_score", "awarded_date", "expiry_date", "cert_status"]].copy()
+        n_exp = int((certs["cert_status"] == "Expired").sum())
+        n_soon = int((certs["cert_status"] == "Expiring Soon").sum())
+        c1, c2, c3 = st.columns(3)
+        c1.metric("Expired", f"{n_exp:,}", "Renew now" if n_exp else None, delta_color="inverse")
+        c2.metric("Expiring within 30 days", f"{n_soon:,}", "Renewal due" if n_soon else None, delta_color="inverse")
+        c3.metric("Active", f"{int((certs['cert_status'] == 'Active').sum()):,}")
+        view = st.radio("Show", ["All", "Needs renewal", "Active", "In Progress"], horizontal=True, key="green_cert_view")
+        shown = certs
+        if view == "Needs renewal":
+            shown = certs[certs["cert_status"].isin(["Expired", "Expiring Soon"])]
+        elif view != "All":
+            shown = certs[certs["cert_status"] == view]
+        ct = shown[["property_name", "certification", "level_or_score", "awarded_date", "expiry_date", "cert_status"]].copy()
         for dc in ("awarded_date", "expiry_date"):
             ct[dc] = pd.to_datetime(ct[dc], errors="coerce").dt.strftime("%Y-%m-%d").fillna("—")
-        st.dataframe(ct.style.map(lambda v: "color:#c62828;font-weight:600" if v == "Expiring Soon" else "", subset=["cert_status"]),
-                     use_container_width=True, hide_index=True)
+        ct["days"] = [_cert_days_text(st_, d) for st_, d in zip(shown["cert_status"], shown["days_to_expiry"])]
+        colours = {"Active": "color:#2E7D32;font-weight:600", "Expiring Soon": "color:#E67E22;font-weight:700",
+                   "Expired": "color:#C62828;font-weight:700", "In Progress": "color:#1E7FD0;font-weight:600"}
+        fills = {"Expiring Soon": "background-color:#FFF3E0", "Expired": "background-color:#FDECEA"}
+        def _row_fill(row):
+            return [fills.get(row["cert_status"], "")] * len(row)
+        if ct.empty:
+            st.info("No certifications in this view.")
+        else:
+            st.dataframe(ct.style.apply(_row_fill, axis=1).map(lambda v: colours.get(v, ""), subset=["cert_status"]),
+                         use_container_width=True, hide_index=True)
     with st.expander("Emissions detail by meter and period"):
         show_df(detail.drop(columns=["drill_month"]), "Emissions detail")
 
