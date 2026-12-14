@@ -2191,12 +2191,13 @@ def _render_bill_pdf_manager(property_id):
                     # If the same PDF remains in the Volume but its bill record was deleted,
                     # reuse the existing path instead of treating it as a duplicate upload.
                     target = _find_existing_bill_pdf(property_id, raw)
+                    uploaded_now = not target
                     if target:
                         st.info(f"Reusing existing PDF in the Volume: {os.path.basename(target)}")
                     else:
                         target = f"{folder}/{uuid.uuid4().hex[:10]}_{safe_name}"
                         client.files.upload(file_path=target, contents=io.BytesIO(raw), overwrite=False, use_parallel=False)
-                    pending[target] = {"name": os.path.basename(target), "fields": fields, "matches": matches}
+                    pending[target] = {"name": os.path.basename(target), "fields": fields, "matches": matches, "uploaded_now": uploaded_now}
                     st.success(f"Ready for bill review: {upload.name}")
                 except Exception as exc:
                     st.error(f"{upload.name}: {exc}")
@@ -2283,7 +2284,20 @@ def _render_bill_pdf_manager(property_id):
                 tax = st.text_input("Tax", value=f.get("tax_amount", ""))
                 total = st.text_input("Total Amount", value=f.get("total_amount", ""))
                 currency = st.text_input("Currency Code", value=f.get("currency_code", "USD"))
-                confirmed = st.form_submit_button("Confirm and Load Bill", type="primary")
+                fb1, fb2, _fsp = st.columns([1.3, 1, 3])
+                confirmed = fb1.form_submit_button("Confirm and Load Bill", type="primary", use_container_width=True)
+                cancelled = fb2.form_submit_button("Cancel upload", icon=":material/close:", use_container_width=True)
+
+            if cancelled:
+                # Drop the review. A PDF that was uploaded just for this review and never saved is removed from the folder too.
+                if doc.get("uploaded_now"):
+                    try:
+                        _bill_volume_client().files.delete(file_path=path)
+                    except Exception:
+                        pass
+                st.session_state.get(pending_key, {}).pop(path, None)
+                st.session_state["bill_save_notice"] = f"Upload cancelled: {doc['name']} was not loaded."
+                st.rerun()
 
             if confirmed:
                 if not bill_no.strip() or not account[0] or not selected_vendor_id:
