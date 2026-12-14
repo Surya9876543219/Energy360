@@ -388,7 +388,7 @@ html,body,[class*="css"]{font-family:Inter,Arial,sans-serif}
 .sidebar-brand-name{font-size:1.48rem;font-weight:850;letter-spacing:-.7px;color:#FFFFFF}
 .sidebar-brand-name span{color:#22C5D5}
 .sidebar-brand-sub{font-size:.78rem;color:#C4D3E0;margin-top:4px}
-.sidebar-section{font-size:.72rem;font-weight:800;letter-spacing:.9px;color:#B7C9D9;margin:17px 0 8px}
+.sidebar-section{font-size:.74rem;font-weight:850;letter-spacing:1px;color:#FFFFFF;margin:20px 0 10px;padding:7px 10px;border-radius:8px;border-left:4px solid #08AFC2;background:linear-gradient(90deg,rgba(8,175,194,.38),rgba(8,175,194,.06));text-transform:uppercase}
 [data-testid="stSidebar"] .stButton>button{width:100%;text-align:left;justify-content:flex-start;background:transparent;color:#F4F8FC;border:1px solid transparent;border-radius:8px;padding:.52rem .68rem;font-size:.88rem;font-weight:600}
 [data-testid="stSidebar"] .stButton>button:hover{background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.18);color:#FFFFFF}
 [data-testid="stSidebar"] .stButton>button[kind="primary"]{background:linear-gradient(90deg,#0AA6BD,#0794B5);border-color:#27C3D4;color:#FFFFFF}
@@ -569,7 +569,7 @@ h3, h4, h5, h6 {
 .hero-subtitle { font-size: 0.88rem !important; line-height: 1.45 !important; }
 .sidebar-brand-name { font-size: 1.35rem !important; }
 .sidebar-brand-sub { font-size: 0.75rem !important; }
-.sidebar-section { font-size: 0.68rem !important; letter-spacing: 0.8px !important; }
+.sidebar-section { font-size: 0.72rem !important; letter-spacing: 0.9px !important; }
 [data-testid="stSidebar"] .stButton > button {
     font-size: 0.84rem !important;
     line-height: 1.35 !important;
