@@ -53,7 +53,7 @@ _LABEL_WORDS = {
     "miami", "texas", "california", "florida", "york", "angeles", "francisco", "diego", "portland",
 }
 _LABEL_CASE = {
-    "id": "ID", "inr": "INR", "usd": "USD", "mwh": "MWh", "kwh": "kWh", "ccf": "CCF", "pct": "%", "sqft": "Sq Ft",
+    "id": "ID", "inr": "INR", "usd": "USD", "mwh": "MWh", "kwh": "kWh", "ccf": "CCF", "pct": "%", "sqft": "Sqft",
     "co2": "CO2", "tco2e": "tCO2e", "us": "US", "gp": "GP", "kpi": "KPI", "url": "URL", "sql": "SQL", "kw": "kW",
     "mw": "MW", "kg": "kg", "ytd": "YTD", "mtd": "MTD", "yoy": "YoY", "vs": "vs", "by": "by", "per": "per",
     "of": "of", "to": "to", "at": "at", "in": "in", "on": "on", "and": "and", "the": "the", "or": "or",
@@ -126,7 +126,10 @@ def prettify_label(text, is_header=True):
     if not s:
         return text
     if "_" not in s and " " in s:
-        return text                      # already readable
+        if is_header:                    # already readable: just make sure it is in Title Case
+            toks = s.split(" ")
+            return " ".join(_label_word(t, i == 0) if re.fullmatch(r"[a-z]+", t) else t for i, t in enumerate(toks))
+        return text
     if not re.fullmatch(r"[A-Za-z0-9_]+", s):
         return text                      # ids, urls, dates, formulas: leave alone
     if "_" not in s and not is_header:
@@ -160,7 +163,15 @@ def _prettify_table(data):
     from pandas.io.formats.style import Styler
     if isinstance(data, Styler):
         if getattr(data, "_todo", None):
-            return data                  # row colouring already applied; those tables use readable headers
+            # Row colouring is already applied, so keep the styling and only relabel the headers.
+            try:
+                cols = list(data.data.columns)
+                new = [prettify_label(c) if isinstance(c, str) else c for c in cols]
+                if len(set(new)) == len(new) and not data.columns.nlevels > 1:
+                    data.relabel_index(new, axis=1)
+            except Exception:
+                pass
+            return data
         df = data.data
         pretty = _prettify_table(df)
         rebuilt = pretty.style.format(na_rep="—")
@@ -3073,7 +3084,7 @@ def filters():
             "Energy Cost & Trading",
         ]),
         ("INSIGHTS", ["Benchmarking", "Geographical Analysis", "Reports & Insights"]),
-        ("POWER BI", ["Power BI Report"]),
+        ("DASHBOARD", ["Energy 360 Dashboard"]),
     ]
     if "active_energy_page" not in st.session_state:
         st.session_state["active_energy_page"] = "Executive Dashboard"
@@ -3091,9 +3102,9 @@ def filters():
                 icon = {
                     "Executive Dashboard":"◉", "Energy Generation":"▥",
                     "Transmission & Distribution":"⚡", "Energy Consumption":"♧",
-                    "Property Energy Management":"⌂", "Energy Compliance":"▣", "Budgets / Savings":"▤", "Contract Portfolio":"▤", "Service Confirmations":"✔", "Benchmarking":"≋", "Bill Import":"⇪", "Power BI Report":"▦", "Asset Management":"⚙", "Forecasting & Analytics":"⌁",
+                    "Property Energy Management":"⌂", "Energy Compliance":"▣", "Budgets / Savings":"▤", "Contract Portfolio":"▤", "Service Confirmations":"✔", "Benchmarking":"≋", "Bill Import":"⇪", "Energy 360 Dashboard":"▦", "Asset Management":"⚙", "Forecasting & Analytics":"⌁",
                     "Sustainability":"❧", "Energy Cost & Trading":"▤",
-                    "Geographical Analysis":"⌖", "Reports & Insights":"▣", "Power BI Report":"▦",
+                    "Geographical Analysis":"⌖", "Reports & Insights":"▣", "Energy 360 Dashboard":"▦",
                 }.get(page_name, "•")
                 st.button(
                     f"{icon}   {page_name}",
@@ -3294,8 +3305,8 @@ _HERO_ICONS = {
     "Energy Compliance": '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6l-8-3z"/><path d="m9 12 2 2 4-4"/>',
     "Budgets / Savings": '<circle cx="12" cy="12" r="9"/><path d="M14.5 9.2c-.4-.8-1.300-1.200-2.500-1.200-1.500 0-2.500.7-2.500 1.800 0 2.400 5 1.200 5 3.600 0 1.100-1.100 1.800-2.500 1.800-1.200 0-2.100-.4-2.500-1.200M12 6.500v1.500M12 16v1.500"/>',
     "Contract Portfolio": '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h6"/>',
-    "Power BI Report": '<rect x="4" y="12" width="4" height="8" rx="1"/><rect x="10" y="7" width="4" height="13" rx="1"/><rect x="16" y="3" width="4" height="17" rx="1"/>',
-    "Power BI Report": '<rect x="4" y="12" width="4" height="8" rx="1"/><rect x="10" y="7" width="4" height="13" rx="1"/><rect x="16" y="3" width="4" height="17" rx="1"/>',
+    "Energy 360 Dashboard": '<rect x="4" y="12" width="4" height="8" rx="1"/><rect x="10" y="7" width="4" height="13" rx="1"/><rect x="16" y="3" width="4" height="17" rx="1"/>',
+    "Energy 360 Dashboard": '<rect x="4" y="12" width="4" height="8" rx="1"/><rect x="10" y="7" width="4" height="13" rx="1"/><rect x="16" y="3" width="4" height="17" rx="1"/>',
     "Benchmarking": '<path d="M5 20V10M12 20V4M19 20v-7"/><path d="M3 20h18"/>',
     "Service Confirmations": '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/>',
     "Bill Import": '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',
@@ -3334,11 +3345,11 @@ def render_hero(page):
         "Energy Compliance": "Track property energy, water and emissions performance against applicable building benchmarking and performance requirements.",
         "Budgets / Savings": "Compare approved property energy budgets with actual costs and monitor planned and realized savings initiatives.",
         "Contract Portfolio": "Complete contract register across all properties and meters, with duration and expiry monitoring.",
-        "Power BI Report": "Interactive Power BI report for Energy 360.",
+        "Energy 360 Dashboard": "Interactive Energy 360 dashboard.",
         "Benchmarking": "Compare properties on energy, cost and emissions per square foot, against the portfolio median and last year.",
         "Service Confirmations": "Which properties have confirmed your services, which are pending, and which have not been approached.",
         "Bill Import": "Pick a Databricks folder and every bill PDF in it is filed under its property, account, meter and commodity.",
-        "Power BI Report": "Your Power BI report, embedded in Energy 360.",
+        "Energy 360 Dashboard": "Your Energy 360 dashboard, embedded in the app.",
         "Asset Management": "Monitor energy assets, operational health, performance and maintenance indicators.",
         "Forecasting & Analytics": "Explore energy trends, historical performance and analytical insights for better planning.",
         "Sustainability": "Track carbon emissions, clean energy contribution and sustainability performance.",
@@ -4669,7 +4680,7 @@ def render_sustainability(start_d, end_d, state):
         star = sc.mean() if len(sc) else None
     metric_row([
         ("Carbon Emissions", f"{total_t:,.1f} tCO₂e", "Converted from recorded kg CO₂e"),
-        ("Emissions Intensity", f"{energy['emissions_kg_co2e'].sum() / area:,.2f} kg CO₂e/sq ft" if area and area > 0 else "—", None),
+        ("Emissions Intensity", f"{energy['emissions_kg_co2e'].sum() / area:,.2f} kg CO₂e/Sqft" if area and area > 0 else "—", None),
         ("Renewable Electricity", f"{renew:,.1f}%" if renew is not None else "—", "Average share of electricity from renewable sources"),
         ("Waste Diverted", f"{diverted:,.1f}%" if diverted is not None else "—", "Share of waste kept out of landfill (recycled or composted)"),
         ("ENERGY STAR Score", f"{star:,.0f}" if star is not None else "—", "Average of certified properties (75+ is high performing)"),
@@ -4818,7 +4829,7 @@ def render_costs(start_d, end_d, state):
         budget_total = float(pd.to_numeric(b["budget_amount"], errors="coerce").fillna(0).sum())
     metric_row([
         ("Total Energy Cost", fmt_usd(total), "From property energy records"),
-        ("Cost per Sq Ft", f"${total / area:,.2f}" if area and area > 0 else "—", "Cost per gross square foot of the selected properties"),
+        ("Cost per Sqft", f"${total / area:,.2f}" if area and area > 0 else "—", "Cost per gross square foot of the selected properties"),
         ("Approved Budget", fmt_usd(budget_total), "Approved budgets only"),
         ("Budget Used", f"{total / budget_total * 100:,.1f}%" if budget_total > 0 else "—", "Actual cost as a share of approved budget"),
     ])
@@ -4982,10 +4993,10 @@ def _benchmark_table(energy, label, prior=None):
     out = pd.DataFrame({"area": area}).join([cost.rename("cost"), emis.rename("emis"), use.rename("use"), months.rename("months")], how="left")
     out = out.dropna(subset=["area"])
     scale = 12.0 / out["months"].fillna(12)
-    out["Usage per sq ft"] = out["use"].fillna(0) * scale / out["area"]
-    out["Cost per sq ft ($)"] = out["cost"].fillna(0) * scale / out["area"]
-    out["Emissions per sq ft (kg CO2e)"] = out["emis"].fillna(0) * scale / out["area"]
-    out["Floor area (sq ft)"] = out["area"]
+    out["Usage per Sqft"] = out["use"].fillna(0) * scale / out["area"]
+    out["Cost per Sqft ($)"] = out["cost"].fillna(0) * scale / out["area"]
+    out["Emissions per Sqft (kg CO2e)"] = out["emis"].fillna(0) * scale / out["area"]
+    out["Floor Area (Sqft)"] = out["area"]
     if prior is not None and not prior.empty:
         out["Cost change vs last year"] = prior.reindex(out.index)
     return out.drop(columns=["area", "cost", "emis", "use", "months"]).reset_index().rename(columns={"index": "property_name"})
@@ -5024,35 +5035,35 @@ def render_benchmarking():
         st.info("No property has a floor area recorded, so per-square-foot comparisons are not possible.")
         return
     skipped = energy["property_name"].nunique() - len(table)
-    median_cost = table["Cost per sq ft ($)"].median()
-    best = table.loc[table["Cost per sq ft ($)"].idxmin(), "property_name"]
-    worst = table.loc[table["Cost per sq ft ($)"].idxmax(), "property_name"]
+    median_cost = table["Cost per Sqft ($)"].median()
+    best = table.loc[table["Cost per Sqft ($)"].idxmin(), "property_name"]
+    worst = table.loc[table["Cost per Sqft ($)"].idxmax(), "property_name"]
     metric_row([
         ("Properties Compared", f"{len(table):,}", f"{skipped} property(ies) left out because no floor area is recorded" if skipped > 0 else None),
-        ("Median Cost per Sq Ft", f"${median_cost:,.2f}", "Annualised, all commodities"),
-        ("Lowest Cost per Sq Ft", best, f"${table['Cost per sq ft ($)'].min():,.2f} per sq ft"),
-        ("Highest Cost per Sq Ft", worst, f"${table['Cost per sq ft ($)'].max():,.2f} per sq ft"),
+        ("Median Cost per Sqft", f"${median_cost:,.2f}", "Annualised, all commodities"),
+        ("Lowest Cost per Sqft", best, f"${table['Cost per Sqft ($)'].min():,.2f} per Sqft"),
+        ("Highest Cost per Sqft", worst, f"${table['Cost per Sqft ($)'].max():,.2f} per Sqft"),
     ])
     a, b = st.columns(2)
     with a:
-        _benchmark_bar(table, "Cost per sq ft ($)", "Energy cost per square foot (USD, annualised)", "bench_cost", "USD per sq ft")
+        _benchmark_bar(table, "Cost per Sqft ($)", "Energy cost per square foot (USD, annualised)", "bench_cost", "USD per Sqft")
     with b:
-        _benchmark_bar(table, "Usage per sq ft", f"Usage per square foot: {label} (annualised)", "bench_usage", "per sq ft")
-    _benchmark_bar(table, "Emissions per sq ft (kg CO2e)", "Emissions per square foot (kg CO2e, annualised)", "bench_emis", "kg CO2e per sq ft")
+        _benchmark_bar(table, "Usage per Sqft", f"Usage per square foot: {label} (annualised)", "bench_usage", "per Sqft")
+    _benchmark_bar(table, "Emissions per Sqft (kg CO2e)", "Emissions per square foot (kg CO2e, annualised)", "bench_emis", "kg CO2e per Sqft")
 
-    for col in ["Cost per sq ft ($)", "Usage per sq ft", "Emissions per sq ft (kg CO2e)"]:
+    for col in ["Cost per Sqft ($)", "Usage per Sqft", "Emissions per Sqft (kg CO2e)"]:
         med = table[col].median()
         table[col.split(" per")[0] + " vs median"] = np.where(med > 0, (table[col] / med - 1.0) * 100.0, np.nan)
-    table["Cost rank (1 = lowest)"] = table["Cost per sq ft ($)"].rank(method="min").astype(int)
-    med_cost = table["Cost per sq ft ($)"].median()
-    table["Flag"] = np.where(table["Cost per sq ft ($)"] > med_cost * 1.2, "Cost 20%+ above median",
-                    np.where(table["Cost per sq ft ($)"] < med_cost * 0.8, "Cost 20%+ below median", "Near median"))
-    show = ["property_name", "Floor area (sq ft)", "Cost per sq ft ($)", "Cost vs median", "Cost rank (1 = lowest)",
-            "Usage per sq ft", "Usage vs median", "Emissions per sq ft (kg CO2e)", "Emissions vs median", "Flag"]
+    table["Cost rank (1 = lowest)"] = table["Cost per Sqft ($)"].rank(method="min").astype(int)
+    med_cost = table["Cost per Sqft ($)"].median()
+    table["Flag"] = np.where(table["Cost per Sqft ($)"] > med_cost * 1.2, "Cost 20%+ above median",
+                    np.where(table["Cost per Sqft ($)"] < med_cost * 0.8, "Cost 20%+ below median", "Near median"))
+    show = ["property_name", "Floor Area (Sqft)", "Cost per Sqft ($)", "Cost vs median", "Cost rank (1 = lowest)",
+            "Usage per Sqft", "Usage vs median", "Emissions per Sqft (kg CO2e)", "Emissions vs median", "Flag"]
     if "Cost change vs last year" in table.columns:
         show.insert(5, "Cost change vs last year")
     st.markdown("**How each property compares**")
-    show_df(table[show].sort_values("Cost per sq ft ($)", ascending=False), "Benchmarking table")
+    show_df(table[show].sort_values("Cost per Sqft ($)", ascending=False), "Benchmarking table")
     _render_benchmark_targets(table)
 
 
@@ -5068,7 +5079,7 @@ def _render_benchmark_targets(table):
         st.info("The benchmark targets table does not exist yet. Run sql/benchmark_targets.sql in the Databricks SQL Editor, then reload this page.")
         return
     if not targets.empty:
-        actual_cols = {"cost": "Cost per sq ft ($)", "usage": "Usage per sq ft", "emission": "Emissions per sq ft (kg CO2e)"}
+        actual_cols = {"cost": "Cost per Sqft ($)", "usage": "Usage per Sqft", "emission": "Emissions per Sqft (kg CO2e)"}
         by_prop = table.set_index("property_name")
         rows = []
         for _, t in targets.iterrows():
@@ -5305,7 +5316,7 @@ def _powerbi_url_ok(url):
 
 
 def render_powerbi():
-    page_heading("Power BI Report", "Your Power BI report, embedded in Energy 360.")
+    page_heading("Energy 360 Dashboard", "Your Energy 360 dashboard, embedded in the app.")
     url = (os.getenv("ENERGY360_POWERBI_URL") or st.session_state.get("powerbi_url_override") or "").strip()
     if not url:
         st.info("No Power BI report is linked yet. Paste the report's embed link below to show it here for this session. "
@@ -5349,7 +5360,7 @@ def _powerbi_embed_url(text):
 
 
 def render_powerbi_report():
-    page_heading("Power BI Report", "Interactive Power BI report for Energy 360.")
+    page_heading("Energy 360 Dashboard", "Interactive Energy 360 dashboard.")
     pasted = _powerbi_embed_url(st.session_state.get("powerbi_embed_input", ""))
     embed = POWERBI_EMBED_URL or pasted
     if embed:
@@ -5795,7 +5806,7 @@ def render_energy_compliance():
         ("Energy Commodities", f"{non_water['commodity_id'].nunique():,}" if not non_water.empty else "0", "Distinct non-water commodities recorded."),
         ("Water Usage", f"{water_total:,.2f}", water_units),
         ("Emissions", f"{emissions:,.2f} tCO2e", "Converted from recorded kg CO2e."),
-        ("Gross Building Area", f"{float(area):,.0f} sq. ft." if pd.notna(area) else "Not provided", "From dim_property."),
+        ("Gross Building Area", f"{float(area):,.0f} Sqft" if pd.notna(area) else "Not provided", "From dim_property."),
     ])
     st.subheader("Energy and Water Benchmarking Data")
     if frame.empty:
@@ -6381,7 +6392,7 @@ def render_property_energy_management():
         return
 
     area = prop.get("gross_area_sqft")
-    area_text = f"{float(area):,.2f} gross sq. ft." if pd.notna(area) else "Area not provided"
+    area_text = f"{float(area):,.2f} gross Sqft" if pd.notna(area) else "Area not provided"
     st.markdown(
         f'<div class="property-detail-line">'
         f'<span class="property-type">{prop.get("property_type") or "Property"}</span>'
@@ -6594,7 +6605,7 @@ AI_PAGE_MAP = {
     "Benchmarking": "Benchmarking",
     "Service Confirmations": "Service Confirmations",
     "Bill Import": "Bill Import",
-    "Power BI Report": "Power BI Report",
+    "Energy 360 Dashboard": "Energy 360 Dashboard",
     "Energy Generation": "Energy Generation",
     "Transmission & Distribution": "Transmission & Distribution",
     "Energy Consumption": "Energy Consumption",
@@ -7093,8 +7104,8 @@ try:
     elif page=="Benchmarking": render_benchmarking()
     elif page=="Service Confirmations": render_service_confirmations()
     elif page=="Bill Import": render_bill_import()
-    elif page=="Power BI Report": render_powerbi_report()
-    elif page=="Power BI Report": render_powerbi()
+    elif page=="Energy 360 Dashboard": render_powerbi_report()
+    elif page=="Energy 360 Dashboard": render_powerbi()
     elif page=="Asset Management": render_assets(start_d,end_d,state)
     elif page=="Forecasting & Analytics": render_forecasting(start_d,end_d,state)
     elif page=="Sustainability": render_sustainability(start_d,end_d,state)
