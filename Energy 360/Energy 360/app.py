@@ -5298,46 +5298,43 @@ def _render_contract_approvals():
     if not is_pending.any():
         st.dataframe(table, hide_index=True, use_container_width=True)
         return
-    st.caption("Tick the waiting requests you want, then approve or reject just those. Unticked requests stay waiting.")
-    sel_all = st.checkbox("Select all waiting requests", key="capr_select_all")
-    table.insert(0, "Select", [bool(sel_all and p) for p in is_pending])
-    edited = st.data_editor(
-        table, hide_index=True, use_container_width=True, key=f"capr_pick_{view}_{len(table)}_{int(sel_all)}",
-        disabled=[c for c in table.columns if c != "Select"],
-        column_config={"Select": st.column_config.CheckboxColumn("Select", width="small")})
-    flags = edited["Select"].tolist()
-    chosen = shown.iloc[[i for i, v in enumerate(flags) if v and is_pending[i]]]
-    if chosen.empty and any(flags):
-        st.caption("Only requests that are still waiting can be approved or rejected.")
-    if len(chosen) > 1:
-        dup = chosen.groupby(chosen["contract_number"].astype(str)).size()
-        dup = dup[dup > 1]
-        if not dup.empty:
-            st.warning("More than one change is ticked for " + ", ".join(dup.index) +
-                       ". They are applied oldest first, so the newest ticked change is what stays.")
-    chosen = chosen.sort_values("requested_at") if "requested_at" in chosen.columns else chosen
-    note = st.text_input("Note (optional, saved with each decision)", key="capr_note_bulk")
-    b1, b2, _ = st.columns([1.2, 1.2, 3])
-    for label, flag, icon, kind in (("Approve selected", True, ":material/check_circle:", "primary"),
-                                    ("Reject selected", False, ":material/cancel:", "secondary")):
-        if (b1 if flag else b2).button(f"{label} ({len(chosen)})", icon=icon, type=kind, key=f"capr_bulk_{'ok' if flag else 'no'}",
-                                       use_container_width=True, disabled=chosen.empty):
-            done, errors = 0, []
-            for _, r in chosen.iterrows():
-                try:
-                    data_client().decide_contract_request(str(r["approval_id"]), flag, _current_user(), note)
-                    done += 1
-                except DataAccessError as exc:
-                    errors.append(f"{r['contract_number']}: {exc}")
-            st.cache_data.clear()
-            clear_property_crud_cache()
-            if done:
-                st.session_state["contract_decision_notice"] = (
-                    f"{done} request(s) approved and saved to all pages." if flag else f"{done} request(s) rejected. No changes were made.")
-            if errors:
-                st.error("\n".join(errors))
-            else:
-                st.rerun()
+    st.caption("Tick the waiting requests you want, then approve or reject just those. Unticked requests stay waiting. "
+               "If more than one change is ticked for the same contract they are applied oldest first, so the newest one stays.")
+    table.insert(0, "Select", [False] * len(table))
+    # Inside a form, ticking a box does not reload anything; the page only works when a button is pressed.
+    with st.form(f"capr_form_{view}", border=False):
+        edited = st.data_editor(
+            table, hide_index=True, use_container_width=True, key=f"capr_pick_{view}_{len(table)}",
+            disabled=[c for c in table.columns if c != "Select"],
+            column_config={"Select": st.column_config.CheckboxColumn("Select", width="small")})
+        note = st.text_input("Note (optional, saved with each decision)", key="capr_note_bulk")
+        b1, b2, _ = st.columns([1.2, 1.2, 3])
+        do_ok = b1.form_submit_button("Approve selected", icon=":material/check_circle:", type="primary", use_container_width=True)
+        do_no = b2.form_submit_button("Reject selected", icon=":material/cancel:", use_container_width=True)
+    if do_ok or do_no:
+        flag = bool(do_ok)
+        flags = edited["Select"].tolist()
+        chosen = shown.iloc[[i for i, v in enumerate(flags) if v and is_pending[i]]]
+        if chosen.empty:
+            st.warning("Tick at least one waiting request first.")
+            return
+        chosen = chosen.sort_values("requested_at") if "requested_at" in chosen.columns else chosen
+        done, errors = 0, []
+        for _, r in chosen.iterrows():
+            try:
+                data_client().decide_contract_request(str(r["approval_id"]), flag, _current_user(), note)
+                done += 1
+            except DataAccessError as exc:
+                errors.append(f"{r['contract_number']}: {exc}")
+        st.cache_data.clear()
+        clear_property_crud_cache()
+        if done:
+            st.session_state["contract_decision_notice"] = (
+                f"{done} request(s) approved and saved to all pages." if flag else f"{done} request(s) rejected. No changes were made.")
+        if errors:
+            st.error("\n".join(errors))
+        else:
+            st.rerun()
 
 
 def _render_contract_direct_edit():
