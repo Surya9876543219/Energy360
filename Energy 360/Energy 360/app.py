@@ -6805,20 +6805,53 @@ def _ask_energy360_genie(question):
     return {"answer": "\n\n".join(dict.fromkeys(texts)), "sql": sql, "table": table, "route_to": None}
 
 
+def _genie_chart(df):
+    """Build a simple chart from an answer table: first text/date column on the x axis, numeric columns as bars (or lines over time)."""
+    try:
+        d = df.copy().head(40)
+        num = []
+        for c in d.columns:
+            conv = pd.to_numeric(d[c], errors="coerce")
+            if conv.notna().sum() >= max(1, int(len(d) * 0.8)) and not str(c).lower().endswith(("_id", "id", "year")) :
+                d[c] = conv
+                num.append(c)
+        if not num:
+            return None
+        cats = [c for c in d.columns if c not in num]
+        xcol = cats[0] if cats else None
+        x = d[xcol].astype(str) if xcol else pd.Series([str(i + 1) for i in range(len(d))])
+        is_time = bool(xcol) and (any(w in str(xcol).lower() for w in ("month", "date", "period", "day", "year"))
+                                  or pd.to_datetime(d[xcol], errors="coerce").notna().all())
+        palette = ["#1E7FD0", "#08AFC2", "#0B3C75", "#6FB1E8", "#7FD6E0", "#3B5B7A"]
+        fig = go.Figure()
+        for i, c in enumerate(num[:4]):
+            if is_time:
+                fig.add_trace(go.Scatter(x=x, y=d[c], name=str(c).replace("_", " ").title(), mode="lines+markers", line=dict(color=palette[i % 6])))
+            else:
+                fig.add_trace(go.Bar(x=x, y=d[c], name=str(c).replace("_", " ").title(), marker_color=palette[i % 6]))
+        fig.update_layout(height=300, margin=dict(l=10, r=10, t=10, b=10), paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+                          legend=dict(orientation="h", y=-0.25), barmode="group", font=dict(size=11))
+        fig.update_xaxes(showgrid=False)
+        fig.update_yaxes(gridcolor="#E3EBF3")
+        return fig
+    except Exception:
+        return None
+
+
 @st.fragment
 def render_energy360_ai_assistant(page, start_d=None, end_d=None, state="All US"):
     """Render the same floating AI assistant on every app page."""
     if "energy360_ai_messages" not in st.session_state:
         st.session_state["energy360_ai_messages"] = []
     use_genie = bool(_genie_space_id())
-    _name = "Genie" if use_genie else "AI Assistant"
+    _name = "Energy Insights"
     def _set_genie_open(flag):
         st.session_state["energy360_genie_open"] = flag
     if not st.session_state.get("energy360_genie_open", False):
         # Closed: only the floating button shows.
         with st.container(key="energy360_ai_launcher"):
             with st.container(key="energy360_genie_open_btn"):
-                st.button("Ask Genie" if use_genie else "AI Assistant", icon=":material/smart_toy:",
+                st.button("Energy Insights", icon=":material/smart_toy:",
                           help="Ask questions about Energy 360", on_click=_set_genie_open, args=(True,))
         return
     # Open: the chat window replaces the button and has its own close (X) button.
@@ -6826,7 +6859,7 @@ def render_energy360_ai_assistant(page, start_d=None, end_d=None, state="All US"
         with st.container(key="energy360_genie_panel"):
             st.markdown(
                 f'<div class="genie-header"><div class="genie-avatar">&#10024;</div><div>'
-                f'<div class="genie-title">Ask {_name}</div>'
+                f'<div class="genie-title">{_name}</div>'
                 f'</div></div>',
                 unsafe_allow_html=True)
             def _genie_reset():
@@ -6867,7 +6900,7 @@ def render_energy360_ai_assistant(page, start_d=None, end_d=None, state="All US"
                 st.session_state["energy360_ai_messages"].append({"role": "user", "content": question.strip()})
                 status_slot.markdown(
                     f'<div class="genie-thinking"><span class="genie-dots"><span></span><span></span><span></span></span>'
-                    f'{_name} is working on your question...</div>', unsafe_allow_html=True)
+                    f'Working on your question...</div>', unsafe_allow_html=True)
                 try:
                     if use_genie:
                         result = _ask_energy360_genie(question.strip())
@@ -6893,9 +6926,24 @@ def render_energy360_ai_assistant(page, start_d=None, end_d=None, state="All US"
                     with st.chat_message(item.get("role", "assistant")):
                         st.markdown(item.get("content", ""))
                         if item.get("table") is not None and len(item["table"]):
-                            # Table is hidden by default; tick the box at the end of the answer to view it.
-                            if st.checkbox("View table grid", value=False, key=f"energy360_genie_tbl_{idx}"):
+                            # Table and Chart are buttons; click one to show it, click again to hide it.
+                            vkey = f"energy360_genie_view_{idx}"
+                            cur_view = st.session_state.get(vkey)
+                            def _pick_view(k=vkey, v=None):
+                                st.session_state[k] = None if st.session_state.get(k) == v else v
+                            vb1, vb2, _vsp = st.columns([1, 1, 2])
+                            vb1.button("Table", icon=":material/table_chart:", key=f"{vkey}_t", use_container_width=True,
+                                       type="primary" if cur_view == "table" else "secondary", on_click=_pick_view, args=(vkey, "table"))
+                            vb2.button("Chart", icon=":material/bar_chart:", key=f"{vkey}_c", use_container_width=True,
+                                       type="primary" if cur_view == "chart" else "secondary", on_click=_pick_view, args=(vkey, "chart"))
+                            if cur_view == "table":
                                 st.dataframe(item["table"], use_container_width=True, hide_index=True)
+                            elif cur_view == "chart":
+                                fig = _genie_chart(item["table"])
+                                if fig is None:
+                                    st.caption("This answer has no numbers to chart. Use Table instead.")
+                                else:
+                                    st.plotly_chart(fig, use_container_width=True, key=f"{vkey}_fig")
                         if item.get("role") == "assistant" and item.get("route_to") and item.get("route_to") != page:
                             target = item["route_to"]
                             st.button(
