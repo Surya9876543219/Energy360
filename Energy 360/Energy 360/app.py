@@ -1406,12 +1406,39 @@ def _bill_table_values(text):
     return found
 
 
+def _bill_layout_values(layout_text):
+    """Some PDFs print headings in a row with the values underneath in matching columns; read them by column position."""
+    found = {}
+    lines = layout_text.splitlines()
+    label_re = re.compile("|".join(sorted((re.escape(k) for k in _BILL_TABLE_LABELS), key=len, reverse=True)), re.I)
+    for i, line in enumerate(lines):
+        hits = [(m.start(), _BILL_TABLE_LABELS[re.sub(r"\s+", " ", m.group(0).lower())]) for m in label_re.finditer(line)
+                if (m.start() == 0 or line[m.start() - 1] == " ") and (m.end() == len(line) or line[m.end()] in " :")]
+        if len(hits) < 2 or re.sub(label_re, "", line).strip(" :"):
+            continue
+        nxt = next((x for x in lines[i + 1:i + 4] if x.strip()), "")
+        if not nxt:
+            continue
+        for n, (pos, field) in enumerate(hits):
+            end = hits[n + 1][0] if n + 1 < len(hits) else len(nxt)
+            value = nxt[max(pos - 2, 0):end].strip() if n else nxt[:end].strip()
+            if value and field not in found and re.sub(r"\s+", " ", value.lower()) not in _BILL_TABLE_LABELS:
+                found[field] = value
+    return found
+
+
 def _bill_pdf_extract(pdf_bytes):
     from pypdf import PdfReader
-    text = "\n".join((page.extract_text() or "") for page in PdfReader(io.BytesIO(pdf_bytes)).pages)
+    reader = PdfReader(io.BytesIO(pdf_bytes))
+    text = "\n".join((page.extract_text() or "") for page in reader.pages)
     if not text.strip():
         raise ValueError("No selectable text found. This appears to be a scanned PDF; OCR is not enabled.")
-    flat = " ".join(text.split())
+    # The plain reading can miss values on some PDFs (for example dates); the layout reading keeps rows and columns together.
+    try:
+        layout_text = "\n".join((page.extract_text(extraction_mode="layout") or "") for page in reader.pages)
+    except Exception:
+        layout_text = ""
+    flat = " ".join((text + "\n" + layout_text).split())
     def pick(patterns):
         for pattern in patterns:
             m = re.search(pattern, flat, re.I)
@@ -1422,6 +1449,8 @@ def _bill_pdf_extract(pdf_bytes):
     dt = r"([0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{1,2}[/-][0-9]{1,2}[/-][0-9]{2,4})"
     ident = r"((?=[A-Z0-9/_-]*\d)[A-Z0-9/_-]{3,})"      # an identifier always has a digit in it
     table = _bill_table_values(text)
+    for field, value in _bill_layout_values(layout_text).items():
+        table[field] = value          # column-aligned values are the most reliable when the PDF has them
     out = {
         "account_number": table.get("account_number") or pick([rf"(?:utility\s+)?account\s*(?:number|no\.?|#|id)?\s*[:#-]?\s*{ident}"]),
         "meter_id_text": table.get("meter_id_text", ""),
@@ -1434,7 +1463,7 @@ def _bill_pdf_extract(pdf_bytes):
         "total_usage_quantity": table.get("total_usage_quantity") or pick([rf"(?:total\s+)?(?:usage|consumption)\s*(?:quantity|used)?\s*[:#-]?\s*{amt}"]),
         "usage_unit": table.get("usage_unit") or pick([r"(?:usage|consumption)\s*(?:unit)?\s*[:#-]?\s*(kwh|mwh|therms?|ccf|gallons?|gal|m3)"]),
         "subtotal_amount": pick([rf"(?:sub\s*total|subtotal)\s*[:#-]?\s*\$?\s*{amt}"]),
-        "tax_amount": pick([rf"(?:sales\s+)?tax(?:es)?\s*[:#-]?\s*\$?\s*{amt}"]),
+        "tax_amount": pick([rf"(?:sales\s+)?tax(?:es)?\s*(?:\([^)]*\))?\s*[:#-]?\s*\$?\s*{amt}"]),
         "total_amount": pick([rf"(?:total\s+amount\s+due|total\s+amount|amount\s+due|current\s+charges|total\s+due)\s*[:#-]?\s*\$?\s*{amt}"]),
         "currency_code": "USD" if "$" in text or re.search(r"\bUSD\b", text, re.I) else "",
     }
@@ -2226,6 +2255,15 @@ def _render_bill_pdf_manager(property_id):
                 st.success(f"Automatically matched meter: {matches.get('meter_number','')}")
             elif f.get("meter_number"):
                 st.warning(f"No exact meter match for {f['meter_number']}. Select the correct meter below.")
+
+            try:
+                if matched_account_id and f.get("bill_period_start") and f.get("bill_period_end"):
+                    for g in _bill_gaps(property_id, matched_account_id, matches.get("overwrite_bill_id"),
+                                        f.get("bill_period_start"), f.get("bill_period_end")):
+                        st.warning(f"Missing bill: no bill covers {g['from']} to {g['to']} on this utility account "
+                                   f"(next to {g['after']}). You can still load this bill.")
+            except Exception:
+                pass
 
             with st.form(f"bill_pdf_review_{property_id}_{uuid.uuid5(uuid.NAMESPACE_URL, path).hex[:12]}"):
                 bill_no = st.text_input("Bill / Invoice Number", value=f.get("bill_number", ""))
