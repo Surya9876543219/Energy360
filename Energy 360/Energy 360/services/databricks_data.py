@@ -1255,10 +1255,10 @@ class EnergyData:
         scope = ""
         if property_id and (parent == "dim_property" or "property_id" in [c["name"] for c in self.crud_columns_for_table(parent)]):
             scope = f" WHERE property_id={self._sql_string(property_id)}"
-        df = self.query(f"SELECT {parent_key}, {label} FROM {self.qschema}.{parent}{scope} ORDER BY {label} LIMIT 2000")
+        df = self.query(f"SELECT {parent_key} AS choice_key, {label} AS choice_label FROM {self.qschema}.{parent}{scope} ORDER BY {label} LIMIT 2000")
         if df.empty:
             return []
-        return [(str(row[parent_key]), str(row[label] if pd.notna(row[label]) else row[parent_key]))
+        return [(str(row["choice_key"]), str(row["choice_label"] if pd.notna(row["choice_label"]) else row["choice_key"]))
                 for _, row in df.iterrows()]
 
     def crud_columns_for_table(self, table):
