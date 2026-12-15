@@ -1710,11 +1710,11 @@ def _find_existing_bill(property_id, account_id, bill_number, period_start=None,
     df = data_client().query(f"""
         SELECT * FROM {data_client().qschema}.{table}
         WHERE property_id={lit(property_id)} AND utility_account_id={lit(account_id)}
-          AND {match} LIMIT 1""")
+          AND {match} LIMIT 5""")
     if df.empty:
         return None
     row = df.iloc[0]
-    return {"id": str(row[key]), "bill_number": str(row.get("bill_number", "")),
+    return {"id": str(row[key]), "matches": len(df), "all_ids": ", ".join(str(v) for v in df[key]), "bill_number": str(row.get("bill_number", "")),
             "invoice_date": "" if pd.isna(row.get("invoice_date")) else str(row.get("invoice_date"))[:10],
             "total_amount": "" if pd.isna(row.get("total_amount")) else str(row.get("total_amount")),
             "period": f"{str(row.get('bill_period_start'))[:10]} to {str(row.get('bill_period_end'))[:10]}"}
@@ -1934,7 +1934,7 @@ def _duplicate_bills_dialog(chosen, duplicates, catalog, prop_names):
             continue
         sel = item["selection"]
         detail = f"{prop_names.get(sel['property_id'], sel['property_id'])} · invoice {sel['bill_number']}"
-        old = " · ".join(x for x in (f"bill {found.get('bill_number','')}", f"period {found.get('period','')}",
+        old = " · ".join(x for x in (f"bill {found.get('bill_number','')}", f"period {found.get('period','')}", f"record id {found.get('all_ids','')}",
                                      f"dated {found['invoice_date']}" if found["invoice_date"] else "",
                                      f"amount {found['total_amount']}" if found["total_amount"] else "") if x)
         picks[item["id"]] = st.checkbox(f"Overwrite {item['name']}", value=False, key=f"bb_dup_{item['id']}")
@@ -2215,7 +2215,7 @@ def _save_single_bill(overwrite_id, payload):
 
 @st.dialog("Bill already exists", width="large")
 def _overwrite_bill_dialog(existing, payload):
-    detail = " · ".join(x for x in (f"invoice {existing['bill_number']}", f"period {existing.get('period','')}",
+    detail = " · ".join(x for x in (f"invoice {existing['bill_number']}", f"period {existing.get('period','')}", f"record id {existing.get('all_ids','')}",
                                     f"dated {existing['invoice_date']}" if existing["invoice_date"] else "",
                                     f"amount {existing['total_amount']}" if existing["total_amount"] else "") if x)
     st.write(f"A bill for the same billing period already exists for this utility account ({detail}). "
