@@ -1753,21 +1753,32 @@ def _move_to_bulk_uploaded(client, source_path, raw, digest, source_root=""):
         return f"Saved, but the PDF could not be moved to BulkUploaded: {exc}"
 
 
-def _gap_flags_from_bills(df, key_col):
-    """Bills of one utility account sorted by period; every bill next to a period with no bill gets a note. Returns {bill_key: text}."""
+def _gap_flags_from_bills(df, key_col, label_col=None):
+    """Bills of one utility account sorted by period. Notes for every bill that borders a missing period or overlaps another bill.
+    Returns {bill_key: text}."""
     flags = {}
-    g = df[[key_col, "bill_period_start", "bill_period_end"]].copy()
+    def add(rid, text):
+        flags[rid] = (flags[rid] + "; " if rid in flags else "") + text
+    cols = [key_col, "bill_period_start", "bill_period_end"] + ([label_col] if label_col and label_col in df.columns else [])
+    g = df[cols].copy()
     g["_s"], g["_e"] = pd.to_datetime(g["bill_period_start"], errors="coerce"), pd.to_datetime(g["bill_period_end"], errors="coerce")
-    g = g.dropna(subset=["_s", "_e"]).sort_values(["_s", "_e"])
+    g = g.dropna(subset=["_s", "_e"]).sort_values(["_s", "_e"]).reset_index(drop=True)
+    name = lambda r: str(r[label_col]) if label_col in g.columns else str(r[key_col])
     prev = None
-    for _, cur in g.iterrows():
+    for i, cur in g.iterrows():
         if prev is not None and (cur["_s"] - prev["_e"]).days > 2:
             a, b = (prev["_e"] + pd.Timedelta(days=1)).date(), (cur["_s"] - pd.Timedelta(days=1)).date()
             text = f"Missing bill: no bill covers {a} to {b} on this utility account"
-            for rid in (str(prev[key_col]), str(cur[key_col])):
-                flags[rid] = (flags[rid] + "; " if rid in flags else "") + text
+            add(str(prev[key_col]), text)
+            add(str(cur[key_col]), text)
         if prev is None or cur["_e"] > prev["_e"]:
             prev = cur
+        for j in range(i):
+            other = g.iloc[j]
+            if cur["_s"] <= other["_e"] and not (cur["_s"] == other["_s"] and cur["_e"] == other["_e"]):
+                a, b = cur["_s"].date(), min(cur["_e"], other["_e"]).date()
+                add(str(cur[key_col]), f"Overlapping bill: {a} to {b} is also covered by bill {name(other)}")
+                add(str(other[key_col]), f"Overlapping bill: {a} to {b} is also covered by bill {name(cur)}")
     return flags
 
 
@@ -1850,11 +1861,11 @@ def _bulk_save_bills(items, catalog, overwrite_ids=frozenset()):
         table, key = data_client().crud_table("bills")
         lit = lambda v: "'" + str(v).replace("'", "''") + "'"
         for pid, acct in {(r["_pid"], r["_acct"]) for r in results if r.get("_bill")}:
-            df = data_client().query(f"""SELECT {key} AS bill_key, bill_period_start, bill_period_end FROM {data_client().qschema}.{table}
+            df = data_client().query(f"""SELECT {key} AS bill_key, bill_number, bill_period_start, bill_period_end FROM {data_client().qschema}.{table}
                                          WHERE property_id={lit(pid)} AND utility_account_id={lit(acct)}""")
             if df is None or df.empty:
                 continue
-            flags = _gap_flags_from_bills(df, "bill_key")
+            flags = _gap_flags_from_bills(df, "bill_key", "bill_number")
             for r in results:
                 if r.get("_pid") == pid and r.get("_acct") == acct and r.get("_bill") in flags:
                     r["Flag"] = "⚑ " + flags[r["_bill"]]
@@ -2040,7 +2051,7 @@ def _render_bill_import_page():
             res_df = res_df.drop(columns=[c for c in res_df.columns if c == "id" or c.startswith("_")])
             n_flag = int(res_df["Flag"].astype(str).str.len().gt(0).sum()) if "Flag" in res_df.columns else 0
             if n_flag:
-                st.warning(f"{n_flag} loaded bill(s) have a missing billing period next to them and are marked with ⚑. "
+                st.warning(f"{n_flag} loaded bill(s) have a missing or overlapping billing period and are marked with ⚑. "
                            "The bills were still loaded. The flag disappears by itself once the missing bill is loaded.")
             st.dataframe(res_df, hide_index=True, use_container_width=True)
         if not batch:
@@ -2167,16 +2178,22 @@ def _bill_gaps(property_id, account_id, bill_id, start, end):
         if (nxt["s"] - end).days > 2:
             gaps.append({"from": (end + pd.Timedelta(days=1)).date(), "to": (nxt["s"] - pd.Timedelta(days=1)).date(),
                          "after": f"{nxt['bill_number']} ({nxt['s'].date()} to {nxt['e'].date()})", "next": True})
+    over = df[(df["s"] <= end) & (df["e"] >= start) & ~((df["s"] == start) & (df["e"] == end))]
+    for _, o in over.iterrows():
+        gaps.append({"overlap": True, "from": max(start, o["s"]).date(), "to": min(end, o["e"]).date(),
+                     "after": f"{o['bill_number']} ({o['s'].date()} to {o['e'].date()})"})
     return gaps
 
 
 @st.dialog("Missing bill between these dates", width="large")
 def _missing_bill_dialog(info):
-    st.write(f"Bill **{info['bill_number']}** ({info['start']} to {info['end']}) was saved. "
-             "There is no bill on this utility account for the period below, so a bill may be missing:")
+    st.write(f"Bill **{info['bill_number']}** ({info['start']} to {info['end']}) was saved. Please check the period notes below:")
     for g in info["gaps"]:
-        side = "next bill" if g.get("next") else "previous bill"
-        st.markdown(f"- **{g['from']} to {g['to']}** (between this bill and the {side} {g['after']})")
+        if g.get("overlap"):
+            st.markdown(f"- **Overlap {g['from']} to {g['to']}**: also covered by bill {g['after']}")
+        else:
+            side = "next bill" if g.get("next") else "previous bill"
+            st.markdown(f"- **Missing {g['from']} to {g['to']}** (between this bill and the {side} {g['after']})")
     if st.button("OK", type="primary", key="bill_gap_ok"):
         st.rerun()
 
@@ -2372,8 +2389,11 @@ def _render_bill_pdf_manager(property_id):
                 if matched_account_id and f.get("bill_period_start") and f.get("bill_period_end"):
                     for g in _bill_gaps(property_id, matched_account_id, matches.get("overwrite_bill_id"),
                                         f.get("bill_period_start"), f.get("bill_period_end")):
-                        st.warning(f"Missing bill: no bill covers {g['from']} to {g['to']} on this utility account "
-                                   f"(next to {g['after']}). You can still load this bill.")
+                        if g.get("overlap"):
+                            st.warning(f"Overlapping bill: {g['from']} to {g['to']} is also covered by bill {g['after']}. You can still load this bill.")
+                        else:
+                            st.warning(f"Missing bill: no bill covers {g['from']} to {g['to']} on this utility account "
+                                       f"(next to {g['after']}). You can still load this bill.")
             except Exception:
                 pass
 
@@ -2896,24 +2916,12 @@ def render_crud_entity(entity, title, property_id):
                 pass
         return str(value)
 
-    # Flag bills that sit next to a period with no bill on the same utility account.
+    # Flag bills that sit next to a period with no bill, or overlap another bill, on the same utility account.
     gap_flags = {}
     if is_bills and {"utility_account_id", "bill_period_start", "bill_period_end"} <= set(rows.columns):
         try:
-            g = rows[[key_col, "utility_account_id", "bill_period_start", "bill_period_end"]].copy()
-            g["_s"], g["_e"] = pd.to_datetime(g["bill_period_start"], errors="coerce"), pd.to_datetime(g["bill_period_end"], errors="coerce")
-            g = g.dropna(subset=["_s", "_e"])
-            for _acct, grp in g.groupby(g["utility_account_id"].astype(str)):
-                grp = grp.sort_values("_s")
-                prev = None
-                for _, cur in grp.iterrows():
-                    if prev is not None and (cur["_s"] - prev["_e"]).days > 2:
-                        a, b = (prev["_e"] + pd.Timedelta(days=1)).date(), (cur["_s"] - pd.Timedelta(days=1)).date()
-                        text = f"Missing bill: no bill covers {a} to {b} on this utility account"
-                        for rid in (str(prev[key_col]), str(cur[key_col])):
-                            gap_flags[rid] = (gap_flags.get(rid, "") + "; " if rid in gap_flags else "") + text
-                    if prev is None or cur["_e"] > prev["_e"]:
-                        prev = cur
+            for _acct, grp in rows.groupby(rows["utility_account_id"].astype(str)):
+                gap_flags.update(_gap_flags_from_bills(grp, key_col, "bill_number" if "bill_number" in rows.columns else None))
         except Exception:
             gap_flags = {}
     _flag_field = "bill_number" if "bill_number" in _layout else next((t for t in _layout if t not in ("record", "actions")), None)
