@@ -1676,7 +1676,7 @@ def _bulk_read_pdfs(uploads, imported=frozenset(), progress=None):
             match = match_bill(upload.name, text, fields, catalog, properties)
             batch.append({"id": uuid.uuid4().hex[:10], "name": upload.name, "raw": raw, "hash": digest,
                           "fields": fields, "match": match, "error": "",
-                          "source": getattr(upload, "path", ""), "already": digest[:10] in imported})
+                          "source": getattr(upload, "path", ""), "source_root": getattr(upload, "root", ""), "already": digest[:10] in imported})
             known.add(digest)
         except Exception as exc:
             problems.append(f"{upload.name}: {exc}")
@@ -1704,16 +1704,23 @@ def _find_existing_bill(property_id, account_id, bill_number):
             "total_amount": "" if pd.isna(row.get("total_amount")) else str(row.get("total_amount"))}
 
 
-def _move_to_bulk_uploaded(client, source_path, raw, digest):
+def _move_to_bulk_uploaded(client, source_path, raw, digest, source_root=""):
     """After a bill is saved, move its PDF from the BulkUpload folder to the matching BulkUploaded folder.
 
     Only files that sit under a folder named BulkUpload are moved; the sub-folder layout is kept.
     Returns "" when nothing needed moving or the move worked, otherwise a short problem message."""
     parts = str(source_path or "").split("/")
+    if any(part.lower() == "bulkuploaded" for part in parts[:-1]):
+        return ""                      # already in the uploaded folder
     index = next((i for i, part in enumerate(parts[:-1]) if part.lower() == "bulkupload"), None)
-    if index is None:
-        return ""
-    parts[index] = "BulkUploaded"
+    if index is not None:
+        parts[index] = "BulkUploaded"
+    else:
+        # Any other source folder: a BulkUploaded folder inside it, keeping the sub-folder layout.
+        root = str(source_root or "").rstrip("/")
+        if not root or not str(source_path).startswith(root + "/"):
+            return ""
+        parts = (root + "/BulkUploaded/" + str(source_path)[len(root) + 1:]).split("/")
     target = "/".join(parts)
     try:
         client.files.create_directory(directory_path=target.rsplit("/", 1)[0])
@@ -1811,11 +1818,11 @@ def _bulk_save_bills(items, catalog, overwrite_ids=frozenset()):
                 if "energy_bill_id" in line and "meter_id" in line:
                     _save_bill_line(bill_id, line, sel["meter_id"], bool(existing))
             # Only bills that were actually saved get their PDF moved out of BulkUpload.
-            move_problem = _move_to_bulk_uploaded(client, item.get("source"), item["raw"], item["hash"])
+            move_problem = _move_to_bulk_uploaded(client, item.get("source"), item["raw"], item["hash"], item.get("source_root", ""))
             results.append({"id": item["id"], "File": label, "Result": "Overwritten" if existing else "Saved",
                             "Bill Period": f"{values['bill_period_start'] or '—'} to {values['bill_period_end'] or '—'}", "Flag": "",
                             "_pid": sel["property_id"], "_acct": sel["account_id"], "_bill": str(bill_id),
-                            "Detail": move_problem or ("Moved to BulkUploaded" if "bulkupload" in str(item.get("source") or "").lower().split("/") else "")})
+                            "Detail": move_problem or ("Moved to BulkUploaded" if item.get("source") else "")})
         except _DuplicateSkipped as exc:
             results.append({"id": item["id"], "File": label, "Result": "Skipped", "Detail": str(exc)})
         except Exception as exc:
@@ -1840,8 +1847,8 @@ def _bulk_save_bills(items, catalog, overwrite_ids=frozenset()):
 
 class _VolumePdf:
     """A PDF that sits in a Unity Catalog Volume folder; it is only downloaded when read."""
-    def __init__(self, name, path):
-        self.name, self.path = name, path
+    def __init__(self, name, path, root=""):
+        self.name, self.path, self.root = name, path, root
 
     def getvalue(self):
         stream = _bill_volume_client().files.download(file_path=self.path).contents
@@ -1864,9 +1871,9 @@ def _volume_pdfs(path, include_subfolders, limit=300):
     found, pending = [], [path]
     while pending and len(found) < limit:
         folders, pdfs = _volume_entries(pending.pop())
-        found += [_VolumePdf(n, p) for n, p in pdfs]
+        found += [_VolumePdf(n, p, path) for n, p in pdfs]
         if include_subfolders:
-            pending += [p for _, p in reversed(folders)]
+            pending += [p for n, p in reversed(folders) if n.lower() != "bulkuploaded"]
     return found[:limit]
 
 
