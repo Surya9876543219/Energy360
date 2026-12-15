@@ -1589,24 +1589,31 @@ def _bill_duplicate_reason(property_id, pdf_bytes=None, fields=None, matches=Non
     def lit(value):
         return "'" + str(value).replace("'", "''") + "'"
 
-    # Business-key duplicate: same invoice number for the same property and utility account.
-    if invoice_no and account_id:
+    # Duplicate: a bill for the same property, utility account and billing period (invoice number only when the period is unknown).
+    p_start, p_end = pd.to_datetime(fields.get("bill_period_start"), errors="coerce"), pd.to_datetime(fields.get("bill_period_end"), errors="coerce")
+    has_period = pd.notna(p_start) and pd.notna(p_end)
+    if account_id and (invoice_no or has_period):
+        match_sql = (f"CAST(bill_period_start AS DATE)=DATE'{p_start.date()}' AND CAST(bill_period_end AS DATE)=DATE'{p_end.date()}'"
+                     if has_period else f"lower(trim(bill_number))=lower(trim({lit(invoice_no)}))")
         existing = data_client().query(f"""
             SELECT bill_number, utility_account_id
             FROM {q}.fact_energy_bill
             WHERE property_id={lit(property_id)}
               AND utility_account_id={lit(account_id)}
-              AND lower(trim(bill_number))=lower(trim({lit(invoice_no)}))
+              AND {match_sql}
             LIMIT 1
         """)
         if not existing.empty:
-            return f"Duplicate bill detected: invoice {invoice_no} is already loaded for this utility account."
+            return (f"Duplicate bill detected: a bill for {p_start.date()} to {p_end.date()} is already loaded for this utility account."
+                    if has_period else f"Duplicate bill detected: invoice {invoice_no} is already loaded for this utility account.")
 
     # Detect duplicate bills waiting for user confirmation in this session.
     for item in (pending or {}).values():
         pf = item.get("fields", {})
         pm = item.get("matches", {})
-        if invoice_no and account_id and (pf.get("bill_number") or "").strip().lower() == invoice_no.lower() and (pm.get("account_id") or "").strip() == account_id:
+        same_period = (not has_period) or (str(pf.get("bill_period_start") or "") == str(fields.get("bill_period_start") or "")
+                                           and str(pf.get("bill_period_end") or "") == str(fields.get("bill_period_end") or ""))
+        if invoice_no and account_id and (pf.get("bill_number") or "").strip().lower() == invoice_no.lower() and (pm.get("account_id") or "").strip() == account_id and same_period:
             return f"Duplicate bill detected: invoice {invoice_no} is already waiting for confirmation."
 
     # An identical PDF may remain in the Volume after its bill row was deleted.
@@ -1687,15 +1694,23 @@ class _DuplicateSkipped(Exception):
     pass
 
 
-def _find_existing_bill(property_id, account_id, bill_number):
-    """The bill already loaded for this property, account and invoice number, if any."""
+def _find_existing_bill(property_id, account_id, bill_number, period_start=None, period_end=None):
+    """The bill already loaded for the same property, account and billing period, if any.
+
+    A bill counts as a duplicate only when it covers exactly the same period. When the period is not known,
+    the invoice number is used instead."""
     table, key = data_client().crud_table("bills")
     def lit(v):
         return "'" + str(v).replace("'", "''") + "'"
+    start, end = pd.to_datetime(period_start, errors="coerce"), pd.to_datetime(period_end, errors="coerce")
+    if pd.notna(start) and pd.notna(end):
+        match = (f"CAST(bill_period_start AS DATE)=DATE'{start.date()}' AND CAST(bill_period_end AS DATE)=DATE'{end.date()}'")
+    else:
+        match = f"lower(trim(bill_number))=lower(trim({lit(bill_number)}))"
     df = data_client().query(f"""
         SELECT * FROM {data_client().qschema}.{table}
         WHERE property_id={lit(property_id)} AND utility_account_id={lit(account_id)}
-          AND lower(trim(bill_number))=lower(trim({lit(bill_number)})) LIMIT 1""")
+          AND {match} LIMIT 1""")
     if df.empty:
         return None
     row = df.iloc[0]
@@ -1777,11 +1792,13 @@ def _bulk_save_bills(items, catalog, overwrite_ids=frozenset()):
                 raise ValueError("The selected utility account has no linked vendor.")
             vendor_id = str(account.iloc[0]["vendor_id"])
             commodity_id = str(account.iloc[0]["commodity_id"]) if pd.notna(account.iloc[0]["commodity_id"]) else None
-            key = (sel["property_id"], sel["account_id"], sel["bill_number"].lower())
+            key = (sel["property_id"], sel["account_id"], sel["bill_number"].lower(),
+                   _bulk_iso_date(item["fields"].get("bill_period_start")), _bulk_iso_date(item["fields"].get("bill_period_end")))
             if key in seen:
-                raise ValueError("Another file in this upload has the same invoice number for this account.")
+                raise ValueError("Another file in this upload is the same invoice and billing period for this account.")
             seen.add(key)
-            existing = _find_existing_bill(sel["property_id"], sel["account_id"], sel["bill_number"])
+            existing = _find_existing_bill(sel["property_id"], sel["account_id"], sel["bill_number"],
+                                           item["fields"].get("bill_period_start"), item["fields"].get("bill_period_end"))
             if existing and item["id"] not in overwrite_ids:
                 raise _DuplicateSkipped("Invoice already loaded, left unchanged.")
             client = client or _bill_volume_client()
@@ -1908,7 +1925,7 @@ def _run_bulk_save(chosen, catalog, overwrite_ids):
 @st.dialog("Duplicate bills found", width="large")
 def _duplicate_bills_dialog(chosen, duplicates, catalog, prop_names):
     st.write(f"{len(duplicates)} of the {len(chosen)} selected bills already exist for the same property, "
-             "utility account and invoice number. Choose which ones to overwrite with the new PDF and values.")
+             "utility account and billing period. Choose which ones to overwrite with the new PDF and values.")
     picks = {}
     for item in chosen:
         found = duplicates.get(item["id"])
@@ -2086,7 +2103,8 @@ def _render_bill_import_page():
                 for item in chosen:
                     sel = item["selection"]
                     if sel["property_id"] and sel["account_id"] and sel["bill_number"]:
-                        found = _find_existing_bill(sel["property_id"], sel["account_id"], sel["bill_number"])
+                        found = _find_existing_bill(sel["property_id"], sel["account_id"], sel["bill_number"],
+                                                    item["fields"].get("bill_period_start"), item["fields"].get("bill_period_end"))
                         if found:
                             duplicates[item["id"]] = found
             except Exception as exc:
@@ -2198,7 +2216,7 @@ def _overwrite_bill_dialog(existing, payload):
     detail = " · ".join(x for x in (f"invoice {existing['bill_number']}",
                                     f"dated {existing['invoice_date']}" if existing["invoice_date"] else "",
                                     f"amount {existing['total_amount']}" if existing["total_amount"] else "") if x)
-    st.write(f"A bill with this invoice number already exists for this utility account ({detail}). "
+    st.write(f"A bill for the same billing period already exists for this utility account ({detail}). "
              "Overwrite it with the new PDF and values?")
     c1, c2 = st.columns(2)
     if c1.button("Overwrite existing bill", type="primary", key="single_dup_overwrite", use_container_width=True):
@@ -2213,7 +2231,7 @@ def _overwrite_bill_dialog(existing, payload):
 
 @st.dialog("Bills already exist", width="large")
 def _upload_duplicates_dialog(property_id, dups, pending_key):
-    st.write(f"{len(dups)} uploaded bill(s) already exist for the same utility account and invoice number. "
+    st.write(f"{len(dups)} uploaded bill(s) already exist for the same utility account and billing period. "
              "Choose which ones to overwrite with the new PDF.")
     picks = {}
     for i, d in enumerate(dups):
@@ -2270,7 +2288,8 @@ def _render_bill_pdf_manager(property_id):
                     if duplicate_message:
                         existing = None
                         if matches.get("account_id") and fields.get("bill_number"):
-                            existing = _find_existing_bill(property_id, matches["account_id"], fields["bill_number"])
+                            existing = _find_existing_bill(property_id, matches["account_id"], fields["bill_number"],
+                                                           fields.get("bill_period_start"), fields.get("bill_period_end"))
                         if existing:
                             duplicate_uploads.append({"name": upload.name, "raw": raw, "safe_name": safe_name,
                                                       "hash": hashlib.sha256(raw).hexdigest(), "fields": fields,
@@ -2416,7 +2435,8 @@ def _render_bill_pdf_manager(property_id):
                                "total": total.replace(",", "").strip(),
                                "commodity_id": matches.get("commodity_id") or ""}
                     overwrite_id = matches.get("overwrite_bill_id")
-                    existing = None if overwrite_id else _find_existing_bill(property_id, account[0], bill_no.strip())
+                    existing = None if overwrite_id else _find_existing_bill(property_id, account[0], bill_no.strip(),
+                                                                              bill_values["bill_period_start"], bill_values["bill_period_end"])
                     if existing:
                         _overwrite_bill_dialog(existing, payload)
                     else:
