@@ -1528,6 +1528,16 @@ class EnergyData:
         self.execute(f"DELETE FROM {self.qschema}.{table} WHERE {keys[table]} IN ({in_list})")
 
     def crud_delete(self, entity, record_id, cascade=False):
+        self._crud_delete(entity, record_id, cascade)
+        # Make sure the row is really gone, so a delete that did nothing is never reported as done.
+        table, key = self.crud_table(entity)
+        left = self.query(f"SELECT COUNT(*) AS n FROM {self.qschema}.{table} WHERE {key}={self._sql_string(record_id)}")
+        if not left.empty and int(left.iloc[0]["n"]) > 0:
+            raise DataAccessError(f"The {table} record {record_id} is still in the table after the delete. "
+                                  "Check that the app has MODIFY permission on it.")
+        return True
+
+    def _crud_delete(self, entity, record_id, cascade=False):
         table, key = self.crud_table(entity)
         if cascade:
             self._delete_with_related(table, [str(record_id)])
