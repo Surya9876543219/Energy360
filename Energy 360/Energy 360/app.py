@@ -1730,6 +1730,24 @@ def _move_to_bulk_uploaded(client, source_path, raw, digest):
         return f"Saved, but the PDF could not be moved to BulkUploaded: {exc}"
 
 
+def _gap_flags_from_bills(df, key_col):
+    """Bills of one utility account sorted by period; every bill next to a period with no bill gets a note. Returns {bill_key: text}."""
+    flags = {}
+    g = df[[key_col, "bill_period_start", "bill_period_end"]].copy()
+    g["_s"], g["_e"] = pd.to_datetime(g["bill_period_start"], errors="coerce"), pd.to_datetime(g["bill_period_end"], errors="coerce")
+    g = g.dropna(subset=["_s", "_e"]).sort_values(["_s", "_e"])
+    prev = None
+    for _, cur in g.iterrows():
+        if prev is not None and (cur["_s"] - prev["_e"]).days > 2:
+            a, b = (prev["_e"] + pd.Timedelta(days=1)).date(), (cur["_s"] - pd.Timedelta(days=1)).date()
+            text = f"Missing bill: no bill covers {a} to {b} on this utility account"
+            for rid in (str(prev[key_col]), str(cur[key_col])):
+                flags[rid] = (flags[rid] + "; " if rid in flags else "") + text
+        if prev is None or cur["_e"] > prev["_e"]:
+            prev = cur
+    return flags
+
+
 def _bulk_save_bills(items, catalog, overwrite_ids=frozenset()):
     """File each selected PDF under its property, then load the bill and its meter line. Returns a result row per file."""
     results, seen = [], set()
@@ -1738,6 +1756,9 @@ def _bulk_save_bills(items, catalog, overwrite_ids=frozenset()):
                                       "document_path", "pdf_file_path") if n in bill_columns), None)
     line_columns = {c["name"] for c in get_crud_columns("bill_lines")}
     client = None
+    # Load in billing order for each property and utility account, oldest period first.
+    items = sorted(items, key=lambda i: (str(i["selection"].get("property_id") or ""), str(i["selection"].get("account_id") or ""),
+                                          str(i["selection"].get("meter_id") or ""), _bulk_iso_date(i["fields"].get("bill_period_start")) or "9999"))
     for item in items:
         sel = item["selection"]
         label = item["name"]
@@ -1792,11 +1813,28 @@ def _bulk_save_bills(items, catalog, overwrite_ids=frozenset()):
             # Only bills that were actually saved get their PDF moved out of BulkUpload.
             move_problem = _move_to_bulk_uploaded(client, item.get("source"), item["raw"], item["hash"])
             results.append({"id": item["id"], "File": label, "Result": "Overwritten" if existing else "Saved",
+                            "Bill Period": f"{values['bill_period_start'] or '—'} to {values['bill_period_end'] or '—'}", "Flag": "",
+                            "_pid": sel["property_id"], "_acct": sel["account_id"], "_bill": str(bill_id),
                             "Detail": move_problem or ("Moved to BulkUploaded" if "bulkupload" in str(item.get("source") or "").lower().split("/") else "")})
         except _DuplicateSkipped as exc:
             results.append({"id": item["id"], "File": label, "Result": "Skipped", "Detail": str(exc)})
         except Exception as exc:
             results.append({"id": item["id"], "File": label, "Result": "Not saved", "Detail": str(exc)})
+    # Check the saved bills of each property and account for missing periods, and flag the bills that border one.
+    try:
+        table, key = data_client().crud_table("bills")
+        lit = lambda v: "'" + str(v).replace("'", "''") + "'"
+        for pid, acct in {(r["_pid"], r["_acct"]) for r in results if r.get("_bill")}:
+            df = data_client().query(f"""SELECT {key} AS bill_key, bill_period_start, bill_period_end FROM {data_client().qschema}.{table}
+                                         WHERE property_id={lit(pid)} AND utility_account_id={lit(acct)}""")
+            if df is None or df.empty:
+                continue
+            flags = _gap_flags_from_bills(df, "bill_key")
+            for r in results:
+                if r.get("_pid") == pid and r.get("_acct") == acct and r.get("_bill") in flags:
+                    r["Flag"] = "⚑ " + flags[r["_bill"]]
+    except Exception:
+        pass
     return results
 
 
@@ -1972,8 +2010,13 @@ def _render_bill_import_page():
 
         batch = st.session_state.get("bulk_bill_batch", [])
         if st.session_state.get("bulk_bill_results"):
-            st.dataframe(pd.DataFrame(st.session_state["bulk_bill_results"]).drop(columns=["id"]),
-                         hide_index=True, use_container_width=True)
+            res_df = pd.DataFrame(st.session_state["bulk_bill_results"])
+            res_df = res_df.drop(columns=[c for c in res_df.columns if c == "id" or c.startswith("_")])
+            n_flag = int(res_df["Flag"].astype(str).str.len().gt(0).sum()) if "Flag" in res_df.columns else 0
+            if n_flag:
+                st.warning(f"{n_flag} loaded bill(s) have a missing billing period next to them and are marked with ⚑. "
+                           "The bills were still loaded. The flag disappears by itself once the missing bill is loaded.")
+            st.dataframe(res_df, hide_index=True, use_container_width=True)
         if not batch:
             return
 
