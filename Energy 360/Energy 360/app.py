@@ -3950,7 +3950,13 @@ def render_dashboard(start_d, end_d, state):
         st.info("No contract portfolio records are available for the selected properties.")
 
     st.markdown("### Management Alerts & Actions")
-    alerts = []
+    sections = {"Budgets": [], "Contracts": [], "Compliance": [], "High Usage and Cost": [], "Bills": [], "Green Certifications": [], "Assets and Maintenance": []}
+    today = pd.Timestamp.today().normalize()
+    sel_names = {property_names.get(str(i), str(i)) for i in selected_ids}
+
+    def _add(section, priority, prop, alert, detail):
+        sections[section].append({"Priority": priority, "Property": prop, "Alert": alert, "Detail": detail})
+
     if not budgets.empty and not energy.empty:
         approved = budgets[budgets["approval_status"].astype(str).str.lower().eq("approved")]
         for _, row in approved.iterrows():
@@ -3962,24 +3968,99 @@ def render_dashboard(start_d, end_d, state):
             actual_value = float(actual_match["cost_amount"].sum()) if not actual_match.empty else 0.0
             budget_value = float(pd.to_numeric(pd.Series([row.get("budget_amount")]), errors="coerce").fillna(0).iloc[0])
             if budget_value > 0 and actual_value > budget_value:
-                alerts.append({"Priority":"High","Property":row.get("property_name"),"Alert":"Approved energy budget exceeded","Detail":f"Actual {fmt_usd(actual_value)} vs budget {fmt_usd(budget_value)}"})
-    if not contracts.empty:
-        expiring_contracts = contracts[pd.to_numeric(contracts["days_remaining"], errors="coerce").between(0,90)]
-        for _, row in expiring_contracts.iterrows():
-            alerts.append({"Priority":"Medium","Property":row.get("property_name"),"Alert":"Contract expiring within 90 days","Detail":f"{row.get('contract_number','')} – {row.get('days_remaining')} days remaining"})
+                _add("Budgets", "High", row.get("property_name"), "Approved energy budget exceeded", f"Actual {fmt_usd(actual_value)} vs budget {fmt_usd(budget_value)}")
+            elif budget_value > 0 and actual_value >= 0.9 * budget_value:
+                _add("Budgets", "Medium", row.get("property_name"), "Budget 90% used", f"Actual {fmt_usd(actual_value)} vs budget {fmt_usd(budget_value)}")
+    if not contracts.empty and "days_remaining" in contracts:
+        cdays = pd.to_numeric(contracts["days_remaining"], errors="coerce")
+        for _, row in contracts[cdays < 0].iterrows():
+            _add("Contracts", "High", row.get("property_name"), "Contract expired", f"{row.get('contract_number','')} – ended {abs(int(row.get('days_remaining')))} days ago")
+        for _, row in contracts[cdays.between(0, 90)].iterrows():
+            _add("Contracts", "Medium", row.get("property_name"), "Contract expiring within 90 days", f"{row.get('contract_number','')} – {row.get('days_remaining')} days remaining")
     if not obligations.empty and "next_submission_due_date" in obligations:
         due = obligations.copy()
         due["next_submission_due_date"] = pd.to_datetime(due["next_submission_due_date"], errors="coerce")
-        due = due[due["next_submission_due_date"].between(pd.Timestamp.today().normalize(), pd.Timestamp.today().normalize()+pd.Timedelta(days=30))]
-        for _, row in due.iterrows():
-            alerts.append({"Priority":"Medium","Property":row.get("property_name"),"Alert":"Compliance submission due within 30 days","Detail":f"{row.get('standard_name','')} – {row.get('next_submission_due_date').date()}"})
-    if alerts:
-        alert_df = pd.DataFrame(alerts)
-        priority_order = pd.Categorical(alert_df["Priority"], categories=["High","Medium","Low"], ordered=True)
-        alert_df = alert_df.assign(_priority=priority_order).sort_values("_priority").drop(columns="_priority")
-        st.dataframe(alert_df, use_container_width=True, hide_index=True)
+        for _, row in due[due["next_submission_due_date"] < today].iterrows():
+            _add("Compliance", "High", row.get("property_name"), "Compliance submission overdue", f"{row.get('standard_name','')} – was due {row.get('next_submission_due_date').date()}")
+        for _, row in due[due["next_submission_due_date"].between(today, today + pd.Timedelta(days=30))].iterrows():
+            _add("Compliance", "Medium", row.get("property_name"), "Compliance submission due within 30 days", f"{row.get('standard_name','')} – {row.get('next_submission_due_date').date()}")
+    # High usage and cost: the latest full month against the average of the three months before it.
+    try:
+        if not energy.empty and {"property_name", "period_start_date", "cost_amount"} <= set(energy.columns):
+            e = energy.copy()
+            e["_m"] = pd.to_datetime(e["period_start_date"], errors="coerce").dt.to_period("M")
+            e["_c"] = e["commodity_name"].astype(str) if "commodity_name" in e.columns else "Energy"
+            e["usage_quantity"] = pd.to_numeric(e.get("usage_quantity"), errors="coerce")
+            e["cost_amount"] = pd.to_numeric(e["cost_amount"], errors="coerce")
+            for (prop, com), grp in e.dropna(subset=["_m"]).groupby(["property_name", "_c"]):
+                m = grp.groupby("_m").agg(use=("usage_quantity", "sum"), cost=("cost_amount", "sum")).sort_index()
+                if len(m) < 4:
+                    continue
+                last, base = m.iloc[-1], m.iloc[-4:-1].mean()
+                if base["use"] > 0 and last["use"] > 1.25 * base["use"]:
+                    _add("High Usage and Cost", "Medium", prop, f"High {com} usage", f"{m.index[-1]}: {last['use']:,.0f} vs 3-month average {base['use']:,.0f} (+{(last['use']/base['use']-1)*100:.0f}%)")
+                if base["cost"] > 0 and last["cost"] > 1.25 * base["cost"]:
+                    _add("High Usage and Cost", "Medium", prop, f"High {com} cost", f"{m.index[-1]}: {fmt_usd(last['cost'])} vs 3-month average {fmt_usd(base['cost'])} (+{(last['cost']/base['cost']-1)*100:.0f}%)")
+    except Exception:
+        pass
+    # Bills: past due and still unpaid.
+    try:
+        for pid in selected_ids:
+            bills = get_property_bills(str(pid))
+            if bills is None or bills.empty or "due_date" not in bills:
+                continue
+            bd = bills.copy()
+            bd["_due"] = pd.to_datetime(bd["due_date"], errors="coerce")
+            bal = pd.to_numeric(bd.get("balance_amount"), errors="coerce").fillna(0)
+            paid = bd.get("payment_status", pd.Series("", index=bd.index)).astype(str).str.lower().eq("paid")
+            for _, row in bd[(bd["_due"] < today) & (bal > 0) & ~paid].iterrows():
+                _add("Bills", "High", property_names.get(str(pid), str(pid)), "Bill overdue",
+                     f"{row.get('bill_number','')} – {fmt_usd(float(pd.to_numeric(pd.Series([row.get('balance_amount')]), errors='coerce').fillna(0).iloc[0]))} due {row['_due'].date()} ({(today-row['_due']).days} days late)")
+    except Exception:
+        pass
+    # Green certifications that are expired or close to expiring.
+    try:
+        certs = _certification_lifecycle(_get_sus_table("fact_property_certification"))
+        if certs is not None and not certs.empty:
+            for _, row in certs[certs["property_name"].astype(str).isin(sel_names) & certs["cert_status"].isin(["Expired", "Expiring Soon"])].iterrows():
+                _add("Green Certifications", "High" if row["cert_status"] == "Expired" else "Medium", row.get("property_name"),
+                     f"Certification {row['cert_status'].lower()}", f"{row.get('certification','')} – {_cert_days_text(row['cert_status'], row.get('days_to_expiry'))}")
+    except Exception:
+        pass
+    # Assets: overdue maintenance, poor condition, end of life.
+    try:
+        orders = get_asset_work_orders()
+        if orders is not None and not orders.empty:
+            for _, row in orders[orders["property_name"].astype(str).isin(sel_names) & orders["display_status"].eq("Overdue")].iterrows():
+                _add("Assets and Maintenance", "High", row.get("property_name"), "Maintenance overdue", f"{row.get('asset_name','')} – scheduled {pd.to_datetime(row.get('scheduled_date')).date()}")
+        register = get_asset_register()
+        if register is not None and not register.empty:
+            reg = register[register["property_name"].astype(str).isin(sel_names)]
+            for _, row in reg[reg["remaining_life_years"] <= 1].iterrows():
+                _add("Assets and Maintenance", "Medium", row.get("property_name"), "Asset at end of life", f"{row.get('asset_name','')} – {row.get('remaining_life_years')} years of life left")
+            for _, row in reg[reg["condition_score"] <= 40].iterrows():
+                _add("Assets and Maintenance", "Medium", row.get("property_name"), "Asset in poor condition", f"{row.get('asset_name','')} – condition score {row.get('condition_score'):.0f}")
+    except Exception:
+        pass
+
+    total = sum(len(v) for v in sections.values())
+    if total:
+        high = sum(1 for v in sections.values() for a_ in v if a_["Priority"] == "High")
+        metric_row([("Actions Needed", f"{total:,}", "Across all areas"), ("High Priority", f"{high:,}", "Act on these first"),
+                    ("Medium Priority", f"{total - high:,}", "Plan and monitor")])
+        order = ["High", "Medium", "Low"]
+        for name, items in sections.items():
+            if not items:
+                continue
+            st.markdown(f"#### {name} ({len(items)})")
+            df_alert = pd.DataFrame(items).drop_duplicates()
+            df_alert = df_alert.assign(_p=pd.Categorical(df_alert["Priority"], categories=order, ordered=True)).sort_values("_p").drop(columns="_p")
+            st.dataframe(df_alert, use_container_width=True, hide_index=True)
+        clear = [n for n, v in sections.items() if not v]
+        if clear:
+            st.caption("Nothing needs action in: " + ", ".join(clear) + ".")
     else:
-        st.success("No budget overruns, upcoming contract expirations or near-term compliance deadlines were identified in the selected records.")
+        st.success("No budget overruns, contract or certification expiries, overdue bills, high usage, maintenance issues or compliance deadlines were identified in the selected records.")
 
 
 # ------------------------- Portfolio pages (property data) -------------------------
