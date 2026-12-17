@@ -3712,6 +3712,22 @@ def render_filter_bar():
     applied_state = st.session_state.get("energy_state_filter", "All US")
     return start_d, end_d, applied_state
 
+def _horizontal_property_bars(long_df, title_axis, key):
+    """Grouped horizontal bars, one row per property, so long property names stay readable with many properties."""
+    order = (long_df.groupby("property_name")["Amount"].max().sort_values(ascending=True).index.tolist())
+    n = max(len(order), 1)
+    fig = px.bar(long_df, y="property_name", x="Amount", color="Measure", barmode="group", orientation="h",
+                 category_orders={"property_name": order},
+                 color_discrete_sequence=["#0B5FA5", "#8CC4F0"],
+                 labels={"property_name": "", "Amount": title_axis})
+    fig.update_layout(height=min(max(330, 34 * n + 90), 900), margin=dict(l=8, r=12, t=8, b=8), paper_bgcolor="white",
+                      plot_bgcolor="white", legend_title_text="", legend=dict(orientation="h", yanchor="bottom", y=1.0, x=0))
+    fig.update_xaxes(tickprefix="$", tickformat="~s", gridcolor="#E7EEF4", title=title_axis, rangemode="tozero")
+    fig.update_yaxes(automargin=True, title="")
+    fig.update_traces(hovertemplate="%{y}<br>%{fullData.name}: $%{x:,.0f}<extra></extra>")
+    st.plotly_chart(fig, use_container_width=True, key=key)
+
+
 def render_dashboard(start_d, end_d, state):
     """Executive portfolio view sourced only from the four property modules."""
     try:
@@ -3884,11 +3900,7 @@ def render_dashboard(start_d, end_d, state):
                 budget_chart["cost_amount"] = 0
             long = budget_chart.melt(id_vars="property_name", value_vars=["budget_amount","cost_amount"], var_name="Measure", value_name="Amount")
             long["Measure"] = long["Measure"].map({"budget_amount":"Approved Budget","cost_amount":"Actual Energy Cost"})
-            fig = px.bar(long, x="property_name", y="Amount", color="Measure", barmode="group",
-                         labels={"property_name":"Property","Amount":"Amount (USD)"})
-            fig.update_layout(height=330, margin=dict(l=8,r=8,t=20,b=8), paper_bgcolor="white", plot_bgcolor="white", legend_title_text="")
-            fig.update_yaxes(tickprefix="$", gridcolor="#E7EEF4")
-            st.plotly_chart(fig, use_container_width=True, key="exec_budget_actual")
+            _horizontal_property_bars(long, "Amount (USD)", "exec_budget_actual")
         else:
             st.info("No approved budget records for the selected filters.")
     with b2:
@@ -3897,11 +3909,7 @@ def render_dashboard(start_d, end_d, state):
             save_chart = savings.groupby("property_name", as_index=False)[["target_savings_amount","realized_savings_amount"]].sum()
             long = save_chart.melt(id_vars="property_name", var_name="Measure", value_name="Amount")
             long["Measure"] = long["Measure"].map({"target_savings_amount":"Target Savings","realized_savings_amount":"Realized Savings"})
-            fig = px.bar(long, x="property_name", y="Amount", color="Measure", barmode="group",
-                         labels={"property_name":"Property","Amount":"Savings (USD)"})
-            fig.update_layout(height=330, margin=dict(l=8,r=8,t=20,b=8), paper_bgcolor="white", plot_bgcolor="white", legend_title_text="")
-            fig.update_yaxes(tickprefix="$", gridcolor="#E7EEF4")
-            st.plotly_chart(fig, use_container_width=True, key="exec_savings_comparison")
+            _horizontal_property_bars(long, "Savings (USD)", "exec_savings_comparison")
         else:
             st.info("No savings initiatives for the selected filters.")
 
@@ -3999,7 +4007,7 @@ def render_dashboard(start_d, end_d, state):
                 xaxis_title="Number of obligations", yaxis_title="",
                 bargap=0.42,
             )
-            fig.update_xaxes(dtick=1, rangemode="tozero", gridcolor="#E7EEF4")
+            fig.update_xaxes(nticks=6, tickformat="d", tickangle=0, rangemode="tozero", gridcolor="#E7EEF4")
             fig.update_yaxes(categoryorder="array", categoryarray=["Other / Pending", "Non-Compliant / Overdue", "Compliant"])
             st.plotly_chart(fig, use_container_width=True, key="exec_compliance_status")
     else:
