@@ -1,7 +1,7 @@
 -- Energy 360: extra US sample data for vendors and vendor spend (all fictional test records).
 -- Additive and repeatable: MERGE only inserts rows that are not there yet. Nothing is updated or deleted.
 -- Fills: dim_vendor, fact_purchase_order, fact_purchase_order_line, fact_vendor_invoice,
---        fact_vendor_invoice_line, fact_vendor_payment  (12 vendors x every PROP-% property x 12 months of 2026).
+--        fact_vendor_invoice_line, fact_vendor_payment  (12 vendors x every PROP-% property x 24 months, Jan 2025 to Dec 2026).
 -- Run in the Databricks SQL editor.
 
 USE CATALOG energy;
@@ -34,7 +34,7 @@ SELECT p.property_id,
        substr(p.property_id,6) AS prop_code,
        v.vendor_id, substr(v.vendor_id,10) AS vend_code, v.category, v.item, v.weight,
        m.n,
-       add_months(DATE'2026-01-10', m.n-1) AS order_date,
+       add_months(DATE'2025-01-10', m.n-1) AS order_date,
        round(v.weight * (0.60 + pmod(hash(p.property_id, v.vendor_id, m.n), 80)/100.0) * 1000, 2) AS total_amount
 FROM (SELECT property_id FROM dim_property WHERE property_id LIKE 'PROP-%') p
 CROSS JOIN (SELECT * FROM VALUES
@@ -51,7 +51,7 @@ CROSS JOIN (SELECT * FROM VALUES
    ('VEND-GEN-11','Maintenance','Facility maintenance',16.0),
    ('VEND-GEN-12','Consulting','Energy analytics subscription',7.0)
    AS v(vendor_id,category,item,weight)) v
-CROSS JOIN (SELECT explode(sequence(1,12)) AS n) m;
+CROSS JOIN (SELECT explode(sequence(1,24)) AS n) m;
 
 MERGE INTO fact_purchase_order t
 USING (SELECT concat('PO-GEN-',prop_code,'-',vend_code,'-',lpad(n,2,'0')) AS purchase_order_id, g.* FROM gen_vendor_spend g) s
