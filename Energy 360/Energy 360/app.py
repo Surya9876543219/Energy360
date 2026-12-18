@@ -352,9 +352,55 @@ def _supplier_logo_file(name):
     return None
 
 
+_SUPPLIER_SHORT = {
+    "public service electric and gas company (pse&g)": "PSE&G", "arizona public service (aps)": "APS",
+    "bge (baltimore gas and electric)": "BGE", "pg&e (pacific gas and electric)": "PG&E",
+    "pepco (potomac electric power company)": "Pepco", "atlanta gas light company": "AGL",
+    "georgia power company": "Georgia Power", "florida power and light company": "FPL",
+    "peco energy company": "PECO", "southern california edison": "SCE",
+    "southern california gas company": "SoCalGas", "san diego gas and electric": "SDG&E",
+    "washington gas light company": "Washington Gas", "columbia gas of ohio": "Columbia Gas",
+    "oncor electric delivery": "Oncor", "centerpoint energy": "CenterPoint", "reliant energy": "Reliant",
+    "txu energy": "TXU", "atmos energy": "Atmos", "dte energy": "DTE", "duke energy": "Duke Energy",
+    "dominion energy": "Dominion", "eversource energy": "Eversource", "xcel energy": "Xcel Energy",
+    "nv energy": "NV Energy", "aep ohio": "AEP Ohio", "nw natural": "NW Natural", "jcp&l": "JCP&L",
+    "con edison": "Con Edison", "national grid": "National Grid", "comed": "ComEd", "southwest gas": "Southwest Gas",
+    "puget sound energy": "Puget Sound", "portland general electric": "PGE", "seattle city light": "Seattle City Light",
+    "piedmont natural gas": "Piedmont", "nashville electric service": "NES", "peoples gas (chicago)": "Peoples Gas",
+    "peoples gas system": "Peoples Gas", "atlanta department of watershed management": "ATL Water",
+    "baltimore city department of public works water": "Baltimore Water", "boston water and sewer commission": "Boston Water",
+    "buffalo water board": "Buffalo Water", "charlotte water": "Charlotte Water", "chicago department of water management": "Chicago Water",
+    "city of houston public works": "Houston Water", "city of phoenix water services": "Phoenix Water",
+    "columbus department of public utilities water": "Columbus Water", "dc water": "DC Water", "dallas water utilities": "Dallas Water",
+    "denver water": "Denver Water", "detroit water and sewerage department": "Detroit Water", "jersey city municipal utilities authority": "Jersey City MUA",
+    "las vegas valley water district": "LVVWD", "los angeles department of water and power": "LADWP",
+    "metro water services nashville": "Nashville Water", "metropolitan district hartford water": "MDC Water",
+    "miami-dade water and sewer department": "Miami-Dade Water", "minneapolis public works water": "Minneapolis Water",
+    "morristown municipal utilities authority": "Morristown MUA", "newark water and sewer utility": "Newark Water",
+    "nyc department of environmental protection": "NYC DEP", "philadelphia water department": "Philadelphia Water",
+    "portland water bureau": "Portland Water", "richmond department of public utilities water": "Richmond Water",
+    "san diego public utilities water": "San Diego Water", "san francisco public utilities commission": "SFPUC",
+    "seattle public utilities": "Seattle Public Utilities",
+}
+
+
+def _supplier_short_label(text):
+    key = text.strip().lower()
+    if key in _SUPPLIER_SHORT:
+        return _SUPPLIER_SHORT[key]
+    paren = re.search(r"\(([^)]+)\)", text)
+    if paren:
+        return paren.group(1).strip()
+    label = re.sub(r"\s+(Company|Corporation|Corp\.?|Inc\.?|LLC)$", "", text.strip(), flags=re.I)
+    if len(label) > 16:
+        words = [w for w in re.split(r"\s+", label) if w and w.lower() not in {"of", "the", "and", "&"}]
+        label = "".join(w[0] for w in words[:5]).upper() if len(words) > 2 else label[:16]
+    return label
+
+
 @lru_cache(maxsize=512)
 def _supplier_badge(name):
-    """Small icon for a supplier: the user's own logo file if there is one, otherwise a coloured monogram badge with the name."""
+    """Logo-style mark for a supplier: the user's own logo file if there is one, otherwise a coloured pill with the short brand name."""
     import base64
     from xml.sax.saxutils import escape
     text = str(name).strip()
@@ -363,18 +409,14 @@ def _supplier_badge(name):
     logo = _supplier_logo_file(text)
     if logo:
         return logo
-    paren = re.search(r"\(([^)]+)\)", text)
-    label = paren.group(1).strip() if paren else text
-    label = label if len(label) <= 34 else label[:33] + "…"
-    words = [w for w in re.split(r"[\s/]+", re.sub(r"\(.*?\)", "", label if paren else text)) if w and w.lower() not in {"of", "the", "and", "&", "company", "city"}]
-    initials = ("".join(w[0] for w in words[:2]) if len(words) > 1 else (words[0][:2] if words else text[:2])).upper()
+    label = _supplier_short_label(text)
     color = _BADGE_COLORS[sum(ord(c) for c in text.lower()) % len(_BADGE_COLORS)]
-    width = int(50 + 8.0 * len(label))
+    width = int(26 + 9.2 * len(label))
     svg = (
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="36" viewBox="0 0 {width} 36">'
-        f'<circle cx="18" cy="18" r="15" fill="{color}"/>'
-        f'<text x="18" y="22.5" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="700" fill="#fff" text-anchor="middle">{escape(initials)}</text>'
-        f'<text x="42" y="23" font-family="Arial, Helvetica, sans-serif" font-size="13.5" font-weight="700" fill="#10324F">{escape(label)}</text>'
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="34" viewBox="0 0 {width} 34">'
+        f'<rect x="1" y="3" width="{width - 2}" height="28" rx="14" fill="{color}"/>'
+        f'<text x="{width / 2}" y="22" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="700" '
+        f'fill="#FFFFFF" text-anchor="middle">{escape(label)}</text>'
         '</svg>'
     )
     return "data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode()
@@ -408,7 +450,7 @@ def _add_supplier_icons(data, kwargs):
                 data = frame.copy()
                 frame = data
             frame[col] = badges
-        cfg[col] = st.column_config.ImageColumn(col, width="medium", help="Supplier")
+        cfg[col] = st.column_config.ImageColumn(col, width="small", help="Supplier")
         changed = True
     if changed:
         kwargs["column_config"] = cfg
@@ -5637,7 +5679,6 @@ def render_contract_management(property_id, meters, direct=False):
         st.info(f"No {scope.lower()} contracts are currently linked to this property.")
 
     st.divider()
-    st.markdown("**Add Contract**")
     try:
         vendors, commodities = get_contract_management_options()
     except DataAccessError as exc:
@@ -5650,62 +5691,77 @@ def render_contract_management(property_id, meters, direct=False):
 
     vendor_options = dict(zip(vendors["vendor_id"].astype(str), vendors["vendor_name"].astype(str)))
     commodity_options = dict(zip(commodities["commodity_id"].astype(str), commodities["commodity_name"].astype(str)))
-    with st.form(f"add_contract_form_{property_id}_{scope}{'_d' if direct else ''}", clear_on_submit=True):
-        contract_number = st.text_input("Contract Number")
-        contract_name = st.text_input("Contract Name")
-        supplier_id = st.selectbox("Supplier", list(vendor_options.keys()),
-                                   format_func=lambda value: vendor_options[value])
-        commodity_id = st.selectbox("Commodity", list(commodity_options.keys()),
-                                     format_func=lambda value: commodity_options[value])
-        meter_id = None
-        if scope == "Meter":
-            if meters.empty:
-                st.warning("No meters are available for this property.")
-            else:
-                meter_options = dict(zip(
-                    meters["meter_id"].astype(str),
-                    meters.apply(lambda row: f"{row.get('meter_number','')} | {row.get('meter_name') or row.get('commodity_name') or ''}", axis=1)
-                ))
-                meter_id = st.selectbox("Meter", list(meter_options.keys()),
-                                        format_func=lambda value: meter_options[value])
-        start_col, end_col = st.columns(2)
-        with start_col:
-            start_date = st.date_input("Contract Start Date", value=pd.Timestamp.today().date())
-        with end_col:
-            end_date = st.date_input("Contract End Date", value=(pd.Timestamp.today() + pd.Timedelta(days=365)).date())
-        currency_code = st.selectbox("Currency", ["USD", "INR", "CAD", "GBP", "EUR"], index=0)
-        auto_renewal = st.checkbox("Auto Renewal")
-        renewal_notice_days = st.number_input("Renewal Notice Days", min_value=0, max_value=365, value=30, step=1)
-        submitted = st.form_submit_button("Add Contract" if direct else "Submit New Contract for Approval", type="primary")
-        if submitted:
-            if not contract_number.strip() or not contract_name.strip():
-                st.error("Contract Number and Contract Name are required.")
-            elif end_date <= start_date:
-                st.error("Contract End Date must be after Contract Start Date.")
-            elif scope == "Meter" and not meter_id:
-                st.error("Select a meter for this contract.")
-            else:
-                try:
-                    if direct:
-                        data_client().create_contract_link(
-                            scope, property_id, meter_id, contract_number.strip(),
-                            contract_name.strip(), supplier_id, commodity_id,
-                            start_date, end_date, currency_code, auto_renewal,
-                            int(renewal_notice_days),
-                        )
-                        st.cache_data.clear()
-                        st.success("Contract created and linked successfully.")
-                    else:
-                        submit_contract_request(
-                            "New contract", scope, property_id, meter_id, None, None, contract_number.strip(),
-                            contract_name.strip(), supplier_id, commodity_id, None, None, start_date, end_date,
-                            currency_code, auto_renewal, int(renewal_notice_days), _current_user())
-                        st.session_state["contract_request_notice"] = (
-                            "The new contract was sent for approval. It will appear on all pages once it is approved.")
-                    st.rerun()
-                except DataAccessError as exc:
-                    st.error("Could not create the contract." if direct else "Could not send the request for approval.")
-                    st.code(str(exc))
+    add_state = f"contract_add_open_{property_id}_{scope}{'_d' if direct else ''}"
+    if not st.session_state.get(add_state):
+        if st.button("＋ Add Contract", type="primary", key=f"open_add_contract_{property_id}_{scope}{'_d' if direct else ''}"):
+            st.session_state[add_state] = True
+            st.rerun(scope="fragment")
+        return
+    with st.container(border=True):
+        with st.form(f"add_contract_form_{property_id}_{scope}{'_d' if direct else ''}", clear_on_submit=True, border=False):
+            with st.container(key=f"e360sticky_contractadd_{property_id}_{scope}{'_d' if direct else ''}"):
+                _t, _s, _c = st.columns([8, 3, 1])
+                _t.markdown('<div class="bill-panel-title">New Contract</div>', unsafe_allow_html=True)
+                submitted = _s.form_submit_button("Add Contract" if direct else "Submit for Approval", type="primary")
+                close_add = _c.form_submit_button("✕ Close")
+            if close_add:
+                st.session_state.pop(add_state, None)
+                st.rerun(scope="fragment")
+            contract_number = st.text_input("Contract Number")
+            contract_name = st.text_input("Contract Name")
+            supplier_id = st.selectbox("Supplier", list(vendor_options.keys()),
+                                       format_func=lambda value: vendor_options[value])
+            commodity_id = st.selectbox("Commodity", list(commodity_options.keys()),
+                                         format_func=lambda value: commodity_options[value])
+            meter_id = None
+            if scope == "Meter":
+                if meters.empty:
+                    st.warning("No meters are available for this property.")
+                else:
+                    meter_options = dict(zip(
+                        meters["meter_id"].astype(str),
+                        meters.apply(lambda row: f"{row.get('meter_number','')} | {row.get('meter_name') or row.get('commodity_name') or ''}", axis=1)
+                    ))
+                    meter_id = st.selectbox("Meter", list(meter_options.keys()),
+                                            format_func=lambda value: meter_options[value])
+            start_col, end_col = st.columns(2)
+            with start_col:
+                start_date = st.date_input("Contract Start Date", value=pd.Timestamp.today().date())
+            with end_col:
+                end_date = st.date_input("Contract End Date", value=(pd.Timestamp.today() + pd.Timedelta(days=365)).date())
+            currency_code = st.selectbox("Currency", ["USD", "INR", "CAD", "GBP", "EUR"], index=0)
+            auto_renewal = st.checkbox("Auto Renewal")
+            renewal_notice_days = st.number_input("Renewal Notice Days", min_value=0, max_value=365, value=30, step=1)
+            if submitted:
+                if not contract_number.strip() or not contract_name.strip():
+                    st.error("Contract Number and Contract Name are required.")
+                elif end_date <= start_date:
+                    st.error("Contract End Date must be after Contract Start Date.")
+                elif scope == "Meter" and not meter_id:
+                    st.error("Select a meter for this contract.")
+                else:
+                    try:
+                        if direct:
+                            data_client().create_contract_link(
+                                scope, property_id, meter_id, contract_number.strip(),
+                                contract_name.strip(), supplier_id, commodity_id,
+                                start_date, end_date, currency_code, auto_renewal,
+                                int(renewal_notice_days),
+                            )
+                            st.cache_data.clear()
+                            st.success("Contract created and linked successfully.")
+                        else:
+                            submit_contract_request(
+                                "New contract", scope, property_id, meter_id, None, None, contract_number.strip(),
+                                contract_name.strip(), supplier_id, commodity_id, None, None, start_date, end_date,
+                                currency_code, auto_renewal, int(renewal_notice_days), _current_user())
+                            st.session_state["contract_request_notice"] = (
+                                "The new contract was sent for approval. It will appear on all pages once it is approved.")
+                        st.session_state.pop(add_state, None)
+                        st.rerun()
+                    except DataAccessError as exc:
+                        st.error("Could not create the contract." if direct else "Could not send the request for approval.")
+                        st.code(str(exc))
 
 
 def _powerbi_url_ok(url):
