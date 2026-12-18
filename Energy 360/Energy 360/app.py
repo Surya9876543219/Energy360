@@ -160,6 +160,72 @@ def _is_text_column(series):
     return series.dtype == object or pd.api.types.is_string_dtype(series.dtype)
 
 
+
+_TEST_WORDING = re.compile(r"\s+-\s+Test$|^Example\s+", re.I)
+
+
+def clean_test_wording(value):
+    """Drop 'Example ' and '- Test' wording left over from early sample data."""
+    return _TEST_WORDING.sub("", value) if isinstance(value, str) else value
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def _vendor_name_map():
+    try:
+        client = data_client()
+        df = client.query(f"SELECT vendor_id, vendor_name FROM {client.qschema}.dim_vendor")
+        return {str(a).strip(): str(b) for a, b in zip(df["vendor_id"], df["vendor_name"]) if pd.notna(b)}
+    except Exception:
+        return {}
+
+
+def vendor_display_name(value):
+    """VEND-COMED -> ComEd (falls back to the id without the VEND- prefix)."""
+    if not isinstance(value, str) or not value.strip().upper().startswith("VEND-"):
+        return value
+    name = _vendor_name_map().get(value.strip())
+    return name or value.strip()[5:].replace("-", " ").replace("_", " ").title()
+
+
+_VENDOR_ID_COL = re.compile(r"(^|[ _])(vendor|supplier)([ _]id)?$", re.I)
+
+
+def _clean_display_values(data):
+    """Before a table is shown: vendor ids become vendor names, and Example / Test wording is dropped."""
+    from pandas.io.formats.style import Styler
+    frame = data.data if isinstance(data, Styler) else data
+    if not isinstance(frame, pd.DataFrame) or frame.empty:
+        return data
+    copied = False
+    for col in list(frame.columns):
+        if not isinstance(col, str) or not _is_text_column(frame[col]):
+            continue
+        vals = frame[col].dropna().astype(str)
+        if vals.empty:
+            continue
+        vendor_ids = bool(_VENDOR_ID_COL.search(col.strip())) and vals.str.upper().str.startswith("VEND-").any()
+        wording = vals.str.contains(r"\s-\s+Test$|^Example\s", case=False, regex=True).any()
+        if not (vendor_ids or wording):
+            continue
+        if not copied:
+            frame = frame.copy()
+            if isinstance(data, Styler):
+                data.data = frame
+            else:
+                data = frame
+            copied = True
+        if vendor_ids:
+            frame[col] = frame[col].map(vendor_display_name)
+            if col.lower().endswith("vendor_id") and not isinstance(data, Styler):
+                new_name = col[:-3] + "name"
+                if new_name not in frame.columns:
+                    frame.rename(columns={col: new_name}, inplace=True)
+        if wording:
+            target = col if col in frame.columns else col[:-3] + "name"
+            frame[target] = frame[target].map(clean_test_wording)
+    return data
+
+
 def _prettify_table(data):
     from pandas.io.formats.style import Styler
     if isinstance(data, Styler):
@@ -268,7 +334,7 @@ def _prettify_figure(fig):
 
 
 # ------------------------- Supplier badges -------------------------
-_SUPPLIER_COLUMNS = {"supplier", "vendor", "supplier name", "vendor name", "utility vendor", "utility vendor name",
+_SUPPLIER_COLUMNS = {"supplier", "vendor", "vendor id", "supplier id", "utility vendor id", "supplier vendor id", "supplier name", "vendor name", "utility vendor", "utility vendor name",
                      "utility supplier", "supplier vendor", "supplier vendor name"}
 _BADGE_COLORS = ["#0B5FA5", "#127C5B", "#B4442C", "#6B3FA0", "#B07A0A", "#0E7C86", "#A3305D", "#3D5A80", "#5A7D1F", "#8A4B14"]
 
@@ -355,6 +421,10 @@ if not getattr(st.dataframe, "_energy360_pretty", False):
     _orig_st_subheader = st.subheader
 
     def _pretty_dataframe(data=None, *args, **kwargs):
+        try:
+            data = _clean_display_values(data)
+        except Exception:
+            pass
         try:
             data = _prettify_table(data)
         except Exception:
@@ -3002,7 +3072,7 @@ def render_crud_entity(entity, title, property_id):
                 return f"{number:,.2f}" if not number.is_integer() else f"{int(number)}"
             except (TypeError, ValueError):
                 pass
-        return str(value)
+        return str(clean_test_wording(vendor_display_name(value))) if isinstance(value, str) else str(value)
 
     # Flag bills that sit next to a period with no bill, or overlap another bill, on the same utility account.
     gap_flags = {}
@@ -3036,7 +3106,7 @@ def render_crud_entity(entity, title, property_id):
                     shown_fields = [(f, lbl) for f, lbl in detail_columns if f in rows.columns]
                     for idx, (field, label) in enumerate(shown_fields):
                         value = bill_row.get(field)
-                        shown = "—" if (value is None or (not isinstance(value, (list, dict, tuple)) and pd.isna(value)) or str(value).strip() == "") else str(value)
+                        shown = "—" if (value is None or (not isinstance(value, (list, dict, tuple)) and pd.isna(value)) or str(value).strip() == "") else str(clean_test_wording(vendor_display_name(value)) if isinstance(value, str) else value)
                         with detail_cols[idx % 2]:
                             st.caption(label)
                             st.write(shown)
@@ -5426,6 +5496,7 @@ def _pending_requests_table(property_id):
                  hide_index=True, use_container_width=True)
 
 
+@st.fragment
 def render_contract_management(property_id, meters, direct=False):
     """direct=True (Contract Portfolio page) saves straight to the database.
     direct=False (Property Energy Management page) sends add/extend changes for approval instead."""
@@ -5469,7 +5540,7 @@ def render_contract_management(property_id, meters, direct=False):
         st.markdown("**Edit or Delete Contract**")
         labels = {
             str(row["link_id"]): (
-                f"{row.get('contract_number','')} | {row.get('contract_name') or 'Contract'} "
+                f"{row.get('contract_number','')} | {clean_test_wording(row.get('contract_name')) or 'Contract'} "
                 f"| {pd.to_datetime(row['contract_start_date']).date()} to "
                 f"{pd.to_datetime(row['contract_end_date']).date()}"
             )
@@ -5481,49 +5552,69 @@ def render_contract_management(property_id, meters, direct=False):
             key=f"manage_contract_link_{property_id}_{scope}{'_d' if direct else ''}",
         )
         selected = contracts[contracts["link_id"].astype(str) == str(selected_link)].iloc[0]
-        with st.form(f"edit_contract_form_{property_id}_{scope}_{selected_link}{'_d' if direct else ''}"):
-            edit_number = st.text_input("Contract Number", value=str(selected.get("contract_number") or ""))
-            edit_name = st.text_input("Contract Name", value=str(selected.get("contract_name") or ""))
-            date_col1, date_col2 = st.columns(2)
-            with date_col1:
-                edit_start = st.date_input(
-                    "Contract Start Date",
-                    value=pd.to_datetime(selected["contract_start_date"]).date(),
-                    key=f"edit_contract_start_{property_id}_{scope}_{selected_link}",
-                )
-            with date_col2:
-                edit_end = st.date_input(
-                    "Contract End Date",
-                    value=pd.to_datetime(selected["contract_end_date"]).date(),
-                    key=f"edit_contract_end_{property_id}_{scope}_{selected_link}",
-                )
-            save_edit = st.form_submit_button("Save Contract Changes" if direct else "Submit Extension / Change for Approval",
-                                              type="primary")
-            if save_edit:
-                if not edit_number.strip() or not edit_name.strip():
-                    st.error("Contract Number and Contract Name are required.")
-                elif edit_end < edit_start:
-                    st.error("Contract end date cannot be earlier than its start date.")
-                else:
-                    try:
-                        if direct:
-                            update_contract_link(scope, selected_link, edit_number.strip(),
-                                                 edit_name.strip(), edit_start, edit_end)
-                            st.cache_data.clear()
-                            st.success("Contract updated successfully.")
-                        else:
-                            submit_contract_request(
-                                "Extend / Edit contract", scope, property_id, selected.get("meter_id"), selected_link,
-                                selected.get("contract_id"), edit_number.strip(), edit_name.strip(), None, None,
-                                pd.to_datetime(selected["contract_start_date"]).date(),
-                                pd.to_datetime(selected["contract_end_date"]).date(), edit_start, edit_end, None, None,
-                                None, _current_user())
-                            st.session_state["contract_request_notice"] = (
-                                "Your change was sent for approval. The contract keeps its current dates until it is approved.")
-                        st.rerun()
-                    except DataAccessError as exc:
-                        st.error("Could not save the contract." if direct else "Could not send the request for approval.")
-                        st.code(str(exc))
+        _sfx = "_d" if direct else ""
+        edit_state = f"contract_edit_open_{property_id}_{scope}{_sfx}"
+        if st.session_state.get(edit_state) not in (None, str(selected_link)):
+            st.session_state.pop(edit_state, None)   # a different contract was picked: close the old form
+        if st.session_state.get(edit_state) != str(selected_link):
+            if st.button("Edit Contract", icon=":material/edit:", type="primary",
+                         key=f"open_edit_contract_{property_id}_{scope}_{selected_link}{_sfx}"):
+                st.session_state[edit_state] = str(selected_link)
+                st.rerun(scope="fragment")
+        else:
+          with st.container(border=True):
+            with st.form(f"edit_contract_form_{property_id}_{scope}_{selected_link}{_sfx}", border=False):
+                # Title, Save and Close stay pinned at the top while the page scrolls.
+                with st.container(key=f"e360sticky_contractedit_{property_id}_{scope}{_sfx}"):
+                    _t, _s, _c = st.columns([8, 2, 1])
+                    _t.markdown(f'<div class="bill-panel-title">Edit Contract — {html.escape(str(selected.get("contract_number") or ""))}</div>',
+                                unsafe_allow_html=True)
+                    save_edit = _s.form_submit_button("Save" if direct else "Submit for Approval", type="primary")
+                    close_edit = _c.form_submit_button("✕ Close")
+                edit_number = st.text_input("Contract Number", value=str(selected.get("contract_number") or ""))
+                edit_name = st.text_input("Contract Name", value=clean_test_wording(str(selected.get("contract_name") or "")))
+                date_col1, date_col2 = st.columns(2)
+                with date_col1:
+                    edit_start = st.date_input(
+                        "Contract Start Date",
+                        value=pd.to_datetime(selected["contract_start_date"]).date(),
+                        key=f"edit_contract_start_{property_id}_{scope}_{selected_link}",
+                    )
+                with date_col2:
+                    edit_end = st.date_input(
+                        "Contract End Date",
+                        value=pd.to_datetime(selected["contract_end_date"]).date(),
+                        key=f"edit_contract_end_{property_id}_{scope}_{selected_link}",
+                    )
+                if close_edit:
+                    st.session_state.pop(edit_state, None)
+                    st.rerun(scope="fragment")
+                if save_edit:
+                    if not edit_number.strip() or not edit_name.strip():
+                        st.error("Contract Number and Contract Name are required.")
+                    elif edit_end < edit_start:
+                        st.error("Contract end date cannot be earlier than its start date.")
+                    else:
+                        try:
+                            if direct:
+                                update_contract_link(scope, selected_link, edit_number.strip(),
+                                                     edit_name.strip(), edit_start, edit_end)
+                                st.cache_data.clear()
+                                st.session_state["contract_request_notice"] = "Contract updated successfully."
+                            else:
+                                submit_contract_request(
+                                    "Extend / Edit contract", scope, property_id, selected.get("meter_id"), selected_link,
+                                    selected.get("contract_id"), edit_number.strip(), edit_name.strip(), None, None,
+                                    pd.to_datetime(selected["contract_start_date"]).date(),
+                                    pd.to_datetime(selected["contract_end_date"]).date(), edit_start, edit_end, None, None,
+                                    None, _current_user())
+                                st.session_state["contract_request_notice"] = (
+                                    "Your change was sent for approval. The contract keeps its current dates until it is approved.")
+                            st.session_state.pop(edit_state, None)
+                            st.rerun() if direct else st.rerun(scope="fragment")
+                        except DataAccessError as exc:
+                            st.error("Could not save the contract." if direct else "Could not send the request for approval.")
+                            st.code(str(exc))
 
         with st.expander("Delete selected contract"):
             st.warning("This removes the selected property/meter contract link. The shared contract record is deleted only when no other links use it.")
@@ -6651,6 +6742,46 @@ def render_budgets_savings():
                             st.error(str(exc))
 
 
+@st.fragment
+def _render_property_operations(selected_id, meters):
+    """Section switcher for a property. A fragment, so changing section does not reload the whole page."""
+    operation_sections = [
+        "Meters & Readings", "Meter Contracts", "Utility Accounts", "Vendors",
+        "Rate Details", "Property Contracts", "Bills", "Procurement", "Contract Management",
+    ]
+    active_section = st.radio("Property operations", operation_sections,
+                              horizontal=True, label_visibility="collapsed",
+                              key=f"property_ops_section_{selected_id}")
+    if active_section == "Contract Management":
+        render_contract_management(selected_id, meters)
+    elif active_section == "Meters & Readings":
+        render_crud_entity("meters", "Meters", selected_id)
+        render_crud_entity("meter_readings", "Meter Readings", selected_id)
+    elif active_section == "Meter Contracts":
+        render_crud_entity("meter_contracts", "Meter Contracts", selected_id)
+    elif active_section == "Utility Accounts":
+        render_crud_entity("accounts", "Utility Accounts", selected_id)
+    elif active_section == "Vendors":
+        render_crud_entity("vendors", "Vendors", selected_id)
+    elif active_section == "Rate Details":
+        render_crud_entity("rate_classes", "Rate Classes", selected_id)
+        render_crud_entity("rate_schedules", "Rate Schedules", selected_id)
+        render_crud_entity("rate_components", "Rate Components", selected_id)
+    elif active_section == "Property Contracts":
+        render_crud_entity("property_contracts", "Property Contracts", selected_id)
+    elif active_section == "Bills":
+        _render_bill_pdf_manager(selected_id)
+        st.divider()
+        render_crud_entity("bills", "Utility Bills", selected_id)
+        render_crud_entity("bill_lines", "Bill Line Items", selected_id)
+    elif active_section == "Procurement":
+        render_crud_entity("purchase_orders", "Purchase Orders", selected_id)
+        render_crud_entity("purchase_order_lines", "Purchase Order Lines", selected_id)
+        render_crud_entity("vendor_invoices", "Vendor Invoices", selected_id)
+        render_crud_entity("vendor_invoice_lines", "Vendor Invoice Lines", selected_id)
+        render_crud_entity("vendor_payments", "Vendor Payments", selected_id)
+
+
 def render_property_energy_management():
     # The global hero banner already displays the page title and description.
     try:
@@ -6868,41 +6999,7 @@ def render_property_energy_management():
                     st.info(f"No monthly cost records are available for {chosen}.")
 
     st.subheader("Property Operations")
-    operation_sections = [
-        "Meters & Readings", "Meter Contracts", "Utility Accounts", "Vendors",
-        "Rate Details", "Property Contracts", "Bills", "Procurement", "Contract Management",
-    ]
-    active_section = st.radio("Property operations", operation_sections,
-                              horizontal=True, label_visibility="collapsed",
-                              key=f"property_ops_section_{selected_id}")
-    if active_section == "Contract Management":
-        render_contract_management(selected_id, meters)
-    elif active_section == "Meters & Readings":
-        render_crud_entity("meters", "Meters", selected_id)
-        render_crud_entity("meter_readings", "Meter Readings", selected_id)
-    elif active_section == "Meter Contracts":
-        render_crud_entity("meter_contracts", "Meter Contracts", selected_id)
-    elif active_section == "Utility Accounts":
-        render_crud_entity("accounts", "Utility Accounts", selected_id)
-    elif active_section == "Vendors":
-        render_crud_entity("vendors", "Vendors", selected_id)
-    elif active_section == "Rate Details":
-        render_crud_entity("rate_classes", "Rate Classes", selected_id)
-        render_crud_entity("rate_schedules", "Rate Schedules", selected_id)
-        render_crud_entity("rate_components", "Rate Components", selected_id)
-    elif active_section == "Property Contracts":
-        render_crud_entity("property_contracts", "Property Contracts", selected_id)
-    elif active_section == "Bills":
-        _render_bill_pdf_manager(selected_id)
-        st.divider()
-        render_crud_entity("bills", "Utility Bills", selected_id)
-        render_crud_entity("bill_lines", "Bill Line Items", selected_id)
-    elif active_section == "Procurement":
-        render_crud_entity("purchase_orders", "Purchase Orders", selected_id)
-        render_crud_entity("purchase_order_lines", "Purchase Order Lines", selected_id)
-        render_crud_entity("vendor_invoices", "Vendor Invoices", selected_id)
-        render_crud_entity("vendor_invoice_lines", "Vendor Invoice Lines", selected_id)
-        render_crud_entity("vendor_payments", "Vendor Payments", selected_id)
+    _render_property_operations(selected_id, meters)
 
 
 

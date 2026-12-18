@@ -183,6 +183,7 @@ WHERE vendor_id IN ('VEND-ESCO','VEND-BROKER','VEND-METER','VEND-CONTRACTOR');
 UPDATE dim_vendor SET vendor_name=regexp_replace(vendor_name,'^Example ','') WHERE vendor_name LIKE 'Example %';
 UPDATE dim_vendor SET remit_to_name=regexp_replace(remit_to_name,'^Example ','') WHERE remit_to_name LIKE 'Example %';
 UPDATE dim_contract SET contract_name=regexp_replace(contract_name,' - Test$','') WHERE contract_name LIKE '% - Test';
+UPDATE fact_contract_approval SET contract_name=regexp_replace(contract_name,' - Test$','') WHERE contract_name LIKE '% - Test';
 UPDATE dim_contract SET notes=NULL WHERE notes IN ('Fictional test contract only.','Fictional test contract only');
 UPDATE dim_rate_class SET description=replace(description,'Synthetic ','') WHERE description LIKE 'Synthetic %';
 
