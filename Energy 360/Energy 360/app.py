@@ -1,3 +1,4 @@
+from functools import lru_cache
 import os
 import html
 import json
@@ -265,6 +266,89 @@ def _prettify_figure(fig):
     return fig
 
 
+
+# ------------------------- Supplier badges -------------------------
+_SUPPLIER_COLUMNS = {"supplier", "vendor", "supplier name", "vendor name", "utility vendor", "utility vendor name",
+                     "utility supplier", "supplier vendor", "supplier vendor name"}
+_BADGE_COLORS = ["#0B5FA5", "#127C5B", "#B4442C", "#6B3FA0", "#B07A0A", "#0E7C86", "#A3305D", "#3D5A80", "#5A7D1F", "#8A4B14"]
+
+
+def _supplier_logo_file(name):
+    """A logo file the user dropped into assets/vendor_logos (named after the supplier) wins over the generated badge."""
+    import base64
+    slug = re.sub(r"[^a-z0-9]+", "", str(name).lower())
+    folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "vendor_logos")
+    for ext, mime in (("svg", "image/svg+xml"), ("png", "image/png"), ("jpg", "image/jpeg"), ("jpeg", "image/jpeg")):
+        path = os.path.join(folder, f"{slug}.{ext}")
+        if os.path.isfile(path):
+            with open(path, "rb") as fh:
+                return f"data:{mime};base64," + base64.b64encode(fh.read()).decode()
+    return None
+
+
+@lru_cache(maxsize=512)
+def _supplier_badge(name):
+    """Small icon for a supplier: the user's own logo file if there is one, otherwise a coloured monogram badge with the name."""
+    import base64
+    from xml.sax.saxutils import escape
+    text = str(name).strip()
+    if not text or text.lower() in {"nan", "none", "not assigned", "—", "-"}:
+        return None
+    logo = _supplier_logo_file(text)
+    if logo:
+        return logo
+    paren = re.search(r"\(([^)]+)\)", text)
+    label = paren.group(1).strip() if paren else text
+    label = label if len(label) <= 34 else label[:33] + "…"
+    words = [w for w in re.split(r"[\s/]+", re.sub(r"\(.*?\)", "", label if paren else text)) if w and w.lower() not in {"of", "the", "and", "&", "company", "city"}]
+    initials = ("".join(w[0] for w in words[:2]) if len(words) > 1 else (words[0][:2] if words else text[:2])).upper()
+    color = _BADGE_COLORS[sum(ord(c) for c in text.lower()) % len(_BADGE_COLORS)]
+    width = int(50 + 8.0 * len(label))
+    svg = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="36" viewBox="0 0 {width} 36">'
+        f'<circle cx="18" cy="18" r="15" fill="{color}"/>'
+        f'<text x="18" y="22.5" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="700" fill="#fff" text-anchor="middle">{escape(initials)}</text>'
+        f'<text x="42" y="23" font-family="Arial, Helvetica, sans-serif" font-size="13.5" font-weight="700" fill="#10324F">{escape(label)}</text>'
+        '</svg>'
+    )
+    return "data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode()
+
+
+def _add_supplier_icons(data, kwargs):
+    """Swap supplier / vendor name columns for icon badges, so the same icon shows on every page."""
+    from pandas.io.formats.style import Styler
+    frame = data.data if isinstance(data, Styler) else data
+    if not isinstance(frame, pd.DataFrame) or frame.empty:
+        return data
+    cfg = dict(kwargs.get("column_config") or {})
+    changed = False
+    for col in list(frame.columns):
+        if not isinstance(col, str) or col.strip().lower().replace("_", " ") not in _SUPPLIER_COLUMNS or col in cfg:
+            continue
+        series = frame[col]
+        if pd.api.types.is_numeric_dtype(series) or pd.api.types.is_datetime64_any_dtype(series):
+            continue
+        values = series.dropna().astype(str)
+        if values.empty or values.str.upper().str.startswith("VEND-").any() or values.str.startswith("data:image").any():
+            continue
+        badges = series.map(lambda v: _supplier_badge(v) if isinstance(v, str) else None)
+        if isinstance(data, Styler):
+            if not changed:
+                frame = frame.copy()
+                data.data = frame
+            frame[col] = badges
+        else:
+            if not changed:
+                data = frame.copy()
+                frame = data
+            frame[col] = badges
+        cfg[col] = st.column_config.ImageColumn(col, width="medium", help="Supplier")
+        changed = True
+    if changed:
+        kwargs["column_config"] = cfg
+    return data
+
+
 if not getattr(st.dataframe, "_energy360_pretty", False):
     _orig_st_dataframe = st.dataframe
     _orig_st_plotly_chart = st.plotly_chart
@@ -273,6 +357,10 @@ if not getattr(st.dataframe, "_energy360_pretty", False):
     def _pretty_dataframe(data=None, *args, **kwargs):
         try:
             data = _prettify_table(data)
+        except Exception:
+            pass
+        try:
+            data = _add_supplier_icons(data, kwargs)
         except Exception:
             pass
         return _orig_st_dataframe(data, *args, **kwargs)

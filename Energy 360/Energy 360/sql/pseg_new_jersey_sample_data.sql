@@ -124,9 +124,9 @@ VALUES (s.rate_component_id,s.rate_schedule_id,s.component_code,s.component_name
 
 MERGE INTO dim_contract t
 USING (SELECT * FROM VALUES
- ('CON-PSEG-ELEC-2026','CTR-PSEG-ELEC-2026','PSE&G Electricity Service Agreement - Test','VEND-PSEG','Utility Supply','COM-ELEC','RC-PSEG-ELEC','RS-PSEG-ELEC-2026',1450000.00),
- ('CON-PSEG-GAS-2026','CTR-PSEG-GAS-2026','PSE&G Natural Gas Service Agreement - Test','VEND-PSEG','Utility Supply','COM-GAS','RC-PSEG-GAS','RS-PSEG-GAS-2026',310000.00),
- ('CON-NWK-WATER-2026','CTR-NWK-WATER-2026','Newark Water Service Agreement - Test','VEND-NWK-WATER','Utility Service','COM-WATER','RC-NWK-WATER','RS-NWK-WATER-2026',48000.00)
+ ('CON-PSEG-ELEC-2026','CTR-PSEG-ELEC-2026','PSE&G Electricity Service Agreement','VEND-PSEG','Utility Supply','COM-ELEC','RC-PSEG-ELEC','RS-PSEG-ELEC-2026',1450000.00),
+ ('CON-PSEG-GAS-2026','CTR-PSEG-GAS-2026','PSE&G Natural Gas Service Agreement','VEND-PSEG','Utility Supply','COM-GAS','RC-PSEG-GAS','RS-PSEG-GAS-2026',310000.00),
+ ('CON-NWK-WATER-2026','CTR-NWK-WATER-2026','Newark Water Service Agreement','VEND-NWK-WATER','Utility Service','COM-WATER','RC-NWK-WATER','RS-NWK-WATER-2026',48000.00)
  AS s(contract_id,contract_number,contract_name,supplier_vendor_id,contract_type,commodity_id,rate_class_id,rate_schedule_id,estimated_annual_value)
 ) s ON t.contract_id=s.contract_id
 WHEN NOT MATCHED THEN INSERT (contract_id,contract_number,contract_name,supplier_vendor_id,broker_vendor_id,contract_type,
@@ -134,7 +134,7 @@ WHEN NOT MATCHED THEN INSERT (contract_id,contract_number,contract_name,supplier
  termination_notice_days,pricing_type,currency_code,estimated_annual_value,payment_terms,contract_status,signed_date,notes,created_at,updated_at)
 VALUES (s.contract_id,s.contract_number,s.contract_name,s.supplier_vendor_id,NULL,s.contract_type,
  s.commodity_id,s.rate_class_id,s.rate_schedule_id,DATE'2025-01-01',DATE'2027-12-31',TRUE,90,30,'Fixed','USD',
- s.estimated_annual_value,'Net 30','Active',DATE'2024-12-10','Fictional test contract only.',current_timestamp(),current_timestamp());
+ s.estimated_annual_value,'Net 30','Active',DATE'2024-12-10',NULL,current_timestamp(),current_timestamp());
 
 UPDATE dim_rate_schedule
 SET contract_id = CASE rate_schedule_id

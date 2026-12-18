@@ -122,10 +122,10 @@ USING (SELECT u.*,v.vendor_name FROM more_utils u JOIN more_vendors v ON v.vendo
 WHEN NOT MATCHED THEN INSERT (contract_id,contract_number,contract_name,supplier_vendor_id,broker_vendor_id,contract_type,
  commodity_id,rate_class_id,rate_schedule_id,contract_start_date,contract_end_date,auto_renewal_flag,renewal_notice_days,
  termination_notice_days,pricing_type,currency_code,estimated_annual_value,payment_terms,contract_status,signed_date,notes,created_at,updated_at)
-VALUES (s.contract_id,replace(s.contract_id,'CON-','CTR-'),concat(s.vendor_name,' ',initcap(s.comm_short),' Service Agreement - Test'),s.vendor_id,NULL,'Utility Service',
+VALUES (s.contract_id,replace(s.contract_id,'CON-','CTR-'),concat(s.vendor_name,' ',initcap(s.comm_short),' Service Agreement'),s.vendor_id,NULL,'Utility Service',
  s.commodity_id,s.rate_class_id,s.rate_schedule_id,DATE'2025-01-01',DATE'2027-12-31',TRUE,90,30,'Fixed','USD',
  CASE s.commodity_id WHEN 'COM-ELEC' THEN 900000.00 WHEN 'COM-GAS' THEN 220000.00 ELSE 60000.00 END,
- 'Net 30','Active',DATE'2024-12-10','Fictional test contract only.',current_timestamp(),current_timestamp());
+ 'Net 30','Active',DATE'2024-12-10',NULL,current_timestamp(),current_timestamp());
 
 UPDATE dim_rate_schedule SET contract_id=replace(rate_schedule_id,'RS-','CON-')
 WHERE contract_id IS NULL AND rate_schedule_id IN (SELECT rate_schedule_id FROM more_utils);

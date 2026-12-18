@@ -241,13 +241,13 @@ VALUES (s.property_id,s.property_code,s.property_name,s.property_type,s.ownershi
 
 MERGE INTO dim_vendor t
 USING (SELECT * FROM VALUES
- ('VEND-UTIL-ELEC','UTIL-ELEC','Example US Electric Utility','Utility','Net 30'),
- ('VEND-UTIL-GAS','UTIL-GAS','Example US Natural Gas Utility','Utility','Net 30'),
- ('VEND-UTIL-WATER','UTIL-WATER','Example Municipal Water Utility','Utility','Net 30'),
- ('VEND-ESCO','ESCO-001','Example Energy Services Supplier','ESCO','Net 45'),
- ('VEND-BROKER','BROKER-001','Example Energy Procurement Broker','Broker','Net 30'),
- ('VEND-METER','METER-001','Example Metering Services','Meter Provider','Net 30'),
- ('VEND-CONTRACTOR','CONTR-001','Example Energy Controls Contractor','Contractor','Net 30')
+ ('VEND-UTIL-ELEC','UTIL-ELEC','US Electric Utility','Utility','Net 30'),
+ ('VEND-UTIL-GAS','UTIL-GAS','US Natural Gas Utility','Utility','Net 30'),
+ ('VEND-UTIL-WATER','UTIL-WATER','Municipal Water Utility','Utility','Net 30'),
+ ('VEND-ESCO','ESCO-001','Meridian Energy Services','ESCO','Net 45'),
+ ('VEND-BROKER','BROKER-001','Harbor Energy Advisors','Broker','Net 30'),
+ ('VEND-METER','METER-001','Beacon Metering Services','Meter Provider','Net 30'),
+ ('VEND-CONTRACTOR','CONTR-001','Ironclad Energy Controls','Contractor','Net 30')
  AS s(vendor_id,vendor_code,vendor_name,vendor_type,payment_terms)
 ) s ON t.vendor_id=s.vendor_id
 WHEN NOT MATCHED THEN INSERT (vendor_id,vendor_code,vendor_name,vendor_type,payment_terms,vendor_status,remit_country_code,created_at,updated_at)
@@ -370,9 +370,9 @@ VALUES (s.rate_component_id,s.rate_schedule_id,s.component_code,s.component_name
 -- Supplier agreements and many-to-many property contract coverage.
 MERGE INTO dim_contract t
 USING (SELECT * FROM VALUES
- ('CON-ELEC-2026','CTR-ELEC-2026','Electricity Supply Agreement - Test','VEND-ESCO','VEND-BROKER','Retail Supply','COM-ELEC','RC-ELEC-COM','RS-ELEC-2026',2500000.00),
- ('CON-GAS-2026','CTR-GAS-2026','Natural Gas Supply Agreement - Test','VEND-UTIL-GAS','VEND-BROKER','Utility Supply','COM-GAS','RC-GAS-COM','RS-GAS-2026',450000.00),
- ('CON-WATER-2026','CTR-WATER-2026','Municipal Water Service Agreement - Test','VEND-UTIL-WATER',NULL,'Utility Service','COM-WATER','RC-WATER-COM','RS-WATER-2026',125000.00)
+ ('CON-ELEC-2026','CTR-ELEC-2026','Electricity Supply Agreement','VEND-ESCO','VEND-BROKER','Retail Supply','COM-ELEC','RC-ELEC-COM','RS-ELEC-2026',2500000.00),
+ ('CON-GAS-2026','CTR-GAS-2026','Natural Gas Supply Agreement','VEND-UTIL-GAS','VEND-BROKER','Utility Supply','COM-GAS','RC-GAS-COM','RS-GAS-2026',450000.00),
+ ('CON-WATER-2026','CTR-WATER-2026','Municipal Water Service Agreement','VEND-UTIL-WATER',NULL,'Utility Service','COM-WATER','RC-WATER-COM','RS-WATER-2026',125000.00)
  AS s(contract_id,contract_number,contract_name,supplier_vendor_id,broker_vendor_id,contract_type,commodity_id,rate_class_id,rate_schedule_id,estimated_annual_value)
 ) s ON t.contract_id=s.contract_id
 WHEN NOT MATCHED THEN INSERT (contract_id,contract_number,contract_name,supplier_vendor_id,broker_vendor_id,contract_type,
@@ -380,7 +380,7 @@ WHEN NOT MATCHED THEN INSERT (contract_id,contract_number,contract_name,supplier
  termination_notice_days,pricing_type,currency_code,estimated_annual_value,payment_terms,contract_status,signed_date,notes,created_at,updated_at)
 VALUES (s.contract_id,s.contract_number,s.contract_name,s.supplier_vendor_id,s.broker_vendor_id,s.contract_type,
  s.commodity_id,s.rate_class_id,s.rate_schedule_id,DATE'2026-01-01',DATE'2026-12-31',FALSE,60,30,'Fixed','USD',
- s.estimated_annual_value,'Net 30','Active',DATE'2025-12-15','Fictional test contract only.',current_timestamp(),current_timestamp());
+ s.estimated_annual_value,'Net 30','Active',DATE'2025-12-15',NULL,current_timestamp(),current_timestamp());
 
 -- Attach each rate schedule to the corresponding supplier contract.
 UPDATE dim_rate_schedule
