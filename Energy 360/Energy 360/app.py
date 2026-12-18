@@ -340,15 +340,24 @@ _BADGE_COLORS = ["#0B5FA5", "#127C5B", "#B4442C", "#6B3FA0", "#B07A0A", "#0E7C86
 
 
 def _supplier_logo_file(name):
-    """A logo file the user dropped into assets/vendor_logos (named after the supplier) wins over the generated badge."""
+    """A logo file the user dropped into assets/vendor_logos wins over the generated badge.
+    The file can be named after the short name (comed.png, pseg.png) or the full supplier name."""
     import base64
-    slug = re.sub(r"[^a-z0-9]+", "", str(name).lower())
     folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "vendor_logos")
-    for ext, mime in (("svg", "image/svg+xml"), ("png", "image/png"), ("jpg", "image/jpeg"), ("jpeg", "image/jpeg")):
-        path = os.path.join(folder, f"{slug}.{ext}")
-        if os.path.isfile(path):
-            with open(path, "rb") as fh:
-                return f"data:{mime};base64," + base64.b64encode(fh.read()).decode()
+    if not os.path.isdir(folder):
+        return None
+    text = str(name)
+    slugs = []
+    for candidate in (_supplier_short_label(text), text):
+        slug = re.sub(r"[^a-z0-9]+", "", candidate.lower())
+        if slug and slug not in slugs:
+            slugs.append(slug)
+    for slug in slugs:
+        for ext, mime in (("svg", "image/svg+xml"), ("png", "image/png"), ("jpg", "image/jpeg"), ("jpeg", "image/jpeg"), ("webp", "image/webp")):
+            path = os.path.join(folder, f"{slug}.{ext}")
+            if os.path.isfile(path):
+                with open(path, "rb") as fh:
+                    return f"data:{mime};base64," + base64.b64encode(fh.read()).decode()
     return None
 
 
@@ -365,7 +374,7 @@ _SUPPLIER_SHORT = {
     "dominion energy": "Dominion", "eversource energy": "Eversource", "xcel energy": "Xcel Energy",
     "nv energy": "NV Energy", "aep ohio": "AEP Ohio", "nw natural": "NW Natural", "jcp&l": "JCP&L",
     "con edison": "Con Edison", "national grid": "National Grid", "comed": "ComEd", "southwest gas": "Southwest Gas",
-    "puget sound energy": "Puget Sound", "portland general electric": "PGE", "seattle city light": "Seattle City Light",
+    "puget sound energy": "Puget Sound", "portland general electric": "Portland General", "seattle city light": "Seattle City Light",
     "piedmont natural gas": "Piedmont", "nashville electric service": "NES", "peoples gas (chicago)": "Peoples Gas",
     "peoples gas system": "Peoples Gas", "atlanta department of watershed management": "ATL Water",
     "baltimore city department of public works water": "Baltimore Water", "boston water and sewer commission": "Boston Water",
