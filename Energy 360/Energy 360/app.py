@@ -217,11 +217,11 @@ def _clean_display_values(data):
         if vendor_ids:
             frame[col] = frame[col].map(vendor_display_name)
             if col.lower().endswith("vendor_id") and not isinstance(data, Styler):
-                new_name = col[:-3] + "name"
+                new_name = col[:-2] + "name"
                 if new_name not in frame.columns:
                     frame.rename(columns={col: new_name}, inplace=True)
         if wording:
-            target = col if col in frame.columns else col[:-3] + "name"
+            target = col if col in frame.columns else col[:-2] + "name"
             frame[target] = frame[target].map(clean_test_wording)
     return data
 
