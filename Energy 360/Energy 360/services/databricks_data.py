@@ -395,8 +395,10 @@ class EnergyData:
             ORDER BY property_name
         """)
 
-    def property_energy_data(self,property_id):
-        q=self.qschema; pid=self._sql_string(property_id)
+    def property_energy_data(self,property_id=None):
+        """Energy usage rows for one property, or for every property when property_id is None (one query)."""
+        q=self.qschema
+        where = f"WHERE u.property_id={self._sql_string(property_id)}" if property_id is not None else ""
         return self.query(f"""
             SELECT u.property_energy_usage_id,u.property_id,u.meter_id,m.meter_number,
                    u.utility_account_id,u.commodity_id,c.commodity_name,c.base_unit,
@@ -408,7 +410,7 @@ class EnergyData:
             LEFT JOIN {q}.dim_commodity c ON u.commodity_id=c.commodity_id
             LEFT JOIN {q}.dim_meter m ON u.meter_id=m.meter_id
             LEFT JOIN {q}.dim_vendor v ON u.vendor_id=v.vendor_id
-            WHERE u.property_id={pid}
+            {where}
             ORDER BY u.period_start_date,c.commodity_name,m.meter_number
         """)
 
@@ -525,30 +527,32 @@ class EnergyData:
             ORDER BY p.property_name,i.created_at DESC
         """)
 
-    def property_compliance_obligations(self, property_id):
-        q=self.qschema; pid=self._sql_string(property_id)
+    def property_compliance_obligations(self, property_id=None):
+        q=self.qschema
+        where = f"WHERE o.property_id={self._sql_string(property_id)}" if property_id is not None else ""
         return self.query(f"""
-            SELECT o.obligation_id, s.standard_name, s.jurisdiction_level,
+            SELECT o.property_id, o.obligation_id, s.standard_name, s.jurisdiction_level,
                    s.jurisdiction_name, s.program_type, s.metric_name, s.metric_unit,
                    s.threshold_operator, s.threshold_value, o.reporting_frequency,
                    o.reporting_start_date, o.reporting_end_date, o.compliance_status,
                    o.responsible_owner, o.next_submission_due_date, s.source_url
             FROM {q}.bridge_property_compliance_obligation o
             JOIN {q}.dim_compliance_standard s ON o.standard_id=s.standard_id
-            WHERE o.property_id={pid}
+            {where}
             ORDER BY o.next_submission_due_date, s.standard_name
         """)
 
-    def property_compliance_reports(self, property_id):
-        q=self.qschema; pid=self._sql_string(property_id)
+    def property_compliance_reports(self, property_id=None):
+        q=self.qschema
+        where = f"WHERE property_id={self._sql_string(property_id)}" if property_id is not None else ""
         return self.query(f"""
-            SELECT report_id, obligation_id, reporting_period_start, reporting_period_end,
+            SELECT property_id, report_id, obligation_id, reporting_period_start, reporting_period_end,
                    energy_use_value, energy_use_unit, water_use_value, water_use_unit,
                    emissions_tco2e, energy_use_intensity, energy_intensity_unit,
                    water_use_intensity, water_intensity_unit,
                    report_status, submission_date, submission_reference
             FROM {q}.fact_property_compliance_report
-            WHERE property_id={pid}
+            {where}
             ORDER BY reporting_period_end DESC
         """)
 
@@ -1005,10 +1009,11 @@ class EnergyData:
                 decided_at=current_timestamp(), decision_note={s(note or '')}
             WHERE approval_id={s(approval_id)} AND approval_status='Pending'""")
 
-    def property_bill_data(self,property_id):
-        q=self.qschema; pid=self._sql_string(property_id)
+    def property_bill_data(self,property_id=None):
+        q=self.qschema
+        where = f"WHERE b.property_id={self._sql_string(property_id)}" if property_id is not None else ""
         return self.query(f"""
-            SELECT b.energy_bill_id,b.bill_number,a.account_number,v.vendor_name,
+            SELECT b.property_id,b.energy_bill_id,b.bill_number,a.account_number,v.vendor_name,
                    b.bill_period_start,b.bill_period_end,b.invoice_date,b.due_date,
                    b.total_usage_quantity,b.usage_unit,b.subtotal_amount,b.tax_amount,
                    b.total_amount,b.currency_code,b.amount_paid,b.balance_amount,
@@ -1016,7 +1021,7 @@ class EnergyData:
             FROM {q}.fact_energy_bill b
             LEFT JOIN {q}.dim_utility_account a ON b.utility_account_id=a.utility_account_id
             LEFT JOIN {q}.dim_vendor v ON b.vendor_id=v.vendor_id
-            WHERE b.property_id={pid}
+            {where}
             ORDER BY b.invoice_date DESC
         """)
 

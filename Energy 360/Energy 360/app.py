@@ -1531,8 +1531,42 @@ def get_property_list():
     return data_client().property_list()
 
 @st.cache_data(ttl=900, show_spinner=False)
+def _all_property_energy():
+    # One query for every property instead of one query per property.
+    return data_client().property_energy_data()
+
+
+@st.cache_data(ttl=900, show_spinner=False)
+def _all_compliance_obligations():
+    return data_client().property_compliance_obligations()
+
+
+@st.cache_data(ttl=900, show_spinner=False)
+def _all_compliance_reports():
+    return data_client().property_compliance_reports()
+
+
+def _rows_for_property(frame, property_id):
+    if frame is None or frame.empty or "property_id" not in frame.columns:
+        return pd.DataFrame() if frame is None else frame.iloc[0:0]
+    return frame[frame["property_id"].astype(str) == str(property_id)].reset_index(drop=True)
+
+
 def get_property_energy(property_id):
-    return data_client().property_energy_data(property_id)
+    return _rows_for_property(_all_property_energy(), property_id)
+
+
+def get_property_obligations(property_id):
+    return _rows_for_property(_all_compliance_obligations(), property_id).drop(columns=["property_id"], errors="ignore")
+
+
+def get_property_reports(property_id):
+    return _rows_for_property(_all_compliance_reports(), property_id).drop(columns=["property_id"], errors="ignore")
+
+
+get_property_energy.clear = _all_property_energy.clear
+get_property_obligations.clear = _all_compliance_obligations.clear
+get_property_reports.clear = _all_compliance_reports.clear
 
 @st.cache_data(ttl=900, show_spinner=False)
 def get_property_meters(property_id):
@@ -1602,8 +1636,15 @@ def get_all_contracts():
 
 
 @st.cache_data(ttl=900, show_spinner=False)
+def _all_property_bills():
+    return data_client().property_bill_data()
+
+
 def get_property_bills(property_id):
-    return data_client().property_bill_data(property_id)
+    return _rows_for_property(_all_property_bills(), property_id).drop(columns=["property_id"], errors="ignore")
+
+
+get_property_bills.clear = _all_property_bills.clear  # existing code calls get_property_bills.clear()
 
 
 def _bill_volume_folder(property_id):
@@ -4005,8 +4046,8 @@ def render_dashboard(start_d, end_d, state):
         # Energy Compliance: obligations and reports are property-specific.
         obligation_frames, report_frames = [], []
         for pid in selected_ids:
-            obligations = data_client().property_compliance_obligations(pid)
-            reports = data_client().property_compliance_reports(pid)
+            obligations = get_property_obligations(pid)
+            reports = get_property_reports(pid)
             if obligations is not None and not obligations.empty:
                 obligations = obligations.copy()
                 obligations["property_id"] = pid
@@ -6296,8 +6337,8 @@ def render_energy_compliance():
 
     st.subheader("Compliance Obligations and Reporting")
     try:
-        obligations = data_client().property_compliance_obligations(property_id)
-        reports = data_client().property_compliance_reports(property_id)
+        obligations = get_property_obligations(property_id)
+        reports = get_property_reports(property_id)
         if obligations.empty:
             st.info("No compliance obligations are configured for this property yet. Deploy the compliance SQL tables and add verified standards and property obligations.")
         else:
@@ -7147,8 +7188,8 @@ def _build_ai_page_context(page, start_d=None, end_d=None, state="All US"):
         obligations, reports = [], []
         for pid in (properties["property_id"].astype(str).tolist() if not properties.empty else []):
             try:
-                ob = data_client().property_compliance_obligations(pid)
-                rp = data_client().property_compliance_reports(pid)
+                ob = get_property_obligations(pid)
+                rp = get_property_reports(pid)
                 if ob is not None and not ob.empty:
                     ob = ob.copy()
                     ob["property_id"] = pid
@@ -7182,8 +7223,8 @@ def _build_ai_page_context(page, start_d=None, end_d=None, state="All US"):
 
     elif page == "Energy Compliance" and selected_property:
         _ai_safe_load(context, "property_energy_usage", lambda: get_property_energy(selected_property))
-        _ai_safe_load(context, "compliance_obligations", lambda: data_client().property_compliance_obligations(selected_property))
-        _ai_safe_load(context, "compliance_reports", lambda: data_client().property_compliance_reports(selected_property))
+        _ai_safe_load(context, "compliance_obligations", lambda: get_property_obligations(selected_property))
+        _ai_safe_load(context, "compliance_reports", lambda: get_property_reports(selected_property))
 
     elif page == "Budgets / Savings" and selected_property:
         _ai_safe_load(context, "property_energy_usage", lambda: get_property_energy(selected_property))
