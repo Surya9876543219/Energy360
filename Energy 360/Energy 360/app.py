@@ -459,7 +459,7 @@ def _add_supplier_icons(data, kwargs):
                 data = frame.copy()
                 frame = data
             frame[col] = badges
-        cfg[col] = st.column_config.ImageColumn(col, width="small", help="Supplier")
+        cfg[col] = st.column_config.ImageColumn(col, width="medium", help="Supplier")
         changed = True
     if changed:
         kwargs["column_config"] = cfg
