@@ -26,9 +26,10 @@
         "budget AS (\n",
         "  SELECT property_id, fiscal_year AS year, sum(budget_amount) AS budget\n",
         "  FROM energy.energy.fact_property_energy_budget GROUP BY property_id, fiscal_year)\n",
-        "SELECT p.property_name, p.state_name, b.year, b.budget, coalesce(a.actual, 0) AS actual,\n",
-        "  coalesce(a.actual, 0) / nullif(b.budget, 0) AS used_pct\n",
+        "SELECT p.property_name, p.state_name, b.year, t.measure,\n",
+        "  CASE WHEN t.measure = 'Budget' THEN b.budget ELSE coalesce(a.actual, 0) END AS amount\n",
         "FROM budget b\n",
+        "CROSS JOIN (SELECT 'Budget' AS measure UNION ALL SELECT 'Actual') t\n",
         "JOIN energy.energy.dim_property p ON b.property_id = p.property_id\n",
         "LEFT JOIN actual a ON a.property_id = b.property_id AND a.year = b.year\n",
         "WHERE b.year <= year(current_date())\n"
@@ -437,7 +438,7 @@
         },
         {
           "widget": {
-            "name": "property-budget",
+            "name": "budget-state",
             "queries": [
               {
                 "name": "main_query",
@@ -445,93 +446,63 @@
                   "datasetName": "budget",
                   "fields": [
                     {
-                      "name": "property_name",
-                      "expression": "`property_name`"
-                    },
-                    {
                       "name": "state_name",
                       "expression": "`state_name`"
                     },
                     {
-                      "name": "year",
-                      "expression": "`year`"
+                      "name": "sum(amount)",
+                      "expression": "SUM(`amount`)"
                     },
                     {
-                      "name": "budget",
-                      "expression": "`budget`"
-                    },
-                    {
-                      "name": "actual",
-                      "expression": "`actual`"
-                    },
-                    {
-                      "name": "used_pct",
-                      "expression": "`used_pct`"
+                      "name": "measure",
+                      "expression": "`measure`"
                     }
                   ],
-                  "disaggregated": true
+                  "disaggregated": false
                 }
               }
             ],
             "spec": {
-              "version": 2,
-              "widgetType": "table",
-              "frame": {
-                "showTitle": true,
-                "title": "Budget Used by Property"
-              },
+              "version": 3,
+              "widgetType": "bar",
               "encodings": {
-                "columns": [
-                  {
-                    "fieldName": "property_name",
-                    "displayName": "Property"
+                "x": {
+                  "fieldName": "state_name",
+                  "scale": {
+                    "type": "categorical"
                   },
-                  {
-                    "fieldName": "state_name",
-                    "displayName": "State"
+                  "displayName": "State Name"
+                },
+                "y": {
+                  "fieldName": "sum(amount)",
+                  "scale": {
+                    "type": "quantitative"
                   },
-                  {
-                    "fieldName": "year",
-                    "displayName": "Year"
-                  },
-                  {
-                    "fieldName": "budget",
-                    "displayName": "Budget",
-                    "format": {
-                      "type": "number-currency",
-                      "currencyCode": "USD",
-                      "abbreviation": "compact",
-                      "decimalPlaces": {
-                        "type": "max",
-                        "places": 1
-                      }
-                    }
-                  },
-                  {
-                    "fieldName": "actual",
-                    "displayName": "Actual",
-                    "format": {
-                      "type": "number-currency",
-                      "currencyCode": "USD",
-                      "abbreviation": "compact",
-                      "decimalPlaces": {
-                        "type": "max",
-                        "places": 1
-                      }
-                    }
-                  },
-                  {
-                    "fieldName": "used_pct",
-                    "displayName": "Budget Used",
-                    "format": {
-                      "type": "number-percent",
-                      "decimalPlaces": {
-                        "type": "max",
-                        "places": 1
-                      }
+                  "displayName": "Budget vs Actual Cost by State",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
                     }
                   }
-                ]
+                },
+                "color": {
+                  "fieldName": "measure",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Measure"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Budget vs Actual Cost by State"
+              },
+              "mark": {
+                "layout": "group"
               }
             }
           },
@@ -539,6 +510,135 @@
             "x": 0,
             "y": 17,
             "width": 12,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "cost-supplier",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "usage",
+                  "fields": [
+                    {
+                      "name": "supplier",
+                      "expression": "`supplier`"
+                    },
+                    {
+                      "name": "sum(cost)",
+                      "expression": "SUM(`cost`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "sum(cost)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Cost by Supplier",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                },
+                "y": {
+                  "fieldName": "supplier",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "x-reversed"
+                    }
+                  },
+                  "displayName": "Supplier"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Cost by Supplier"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 23,
+            "width": 8,
+            "height": 7
+          }
+        },
+        {
+          "widget": {
+            "name": "cost-type",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "usage",
+                  "fields": [
+                    {
+                      "name": "property_type",
+                      "expression": "`property_type`"
+                    },
+                    {
+                      "name": "sum(cost)",
+                      "expression": "SUM(`cost`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "property_type",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Property Type"
+                },
+                "y": {
+                  "fieldName": "sum(cost)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Cost by Property Type",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Cost by Property Type"
+              }
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 23,
+            "width": 4,
             "height": 7
           }
         }
@@ -843,7 +943,7 @@
         },
         {
           "widget": {
-            "name": "bill-list",
+            "name": "open-supplier",
             "queries": [
               {
                 "name": "main_query",
@@ -855,98 +955,122 @@
                       "expression": "`supplier`"
                     },
                     {
-                      "name": "property_name",
-                      "expression": "`property_name`"
-                    },
-                    {
-                      "name": "bill_number",
-                      "expression": "`bill_number`"
-                    },
-                    {
-                      "name": "due_date",
-                      "expression": "`due_date`"
-                    },
-                    {
-                      "name": "payment_status",
-                      "expression": "`payment_status`"
-                    },
-                    {
-                      "name": "total_amount",
-                      "expression": "`total_amount`"
-                    },
-                    {
-                      "name": "balance_amount",
-                      "expression": "`balance_amount`"
+                      "name": "sum(balance_amount)",
+                      "expression": "SUM(`balance_amount`)"
                     }
                   ],
-                  "disaggregated": true
+                  "disaggregated": false
                 }
               }
             ],
             "spec": {
-              "version": 2,
-              "widgetType": "table",
-              "frame": {
-                "showTitle": true,
-                "title": "Bill Detail"
-              },
+              "version": 3,
+              "widgetType": "bar",
               "encodings": {
-                "columns": [
-                  {
-                    "fieldName": "supplier",
-                    "displayName": "Supplier"
+                "x": {
+                  "fieldName": "sum(balance_amount)",
+                  "scale": {
+                    "type": "quantitative"
                   },
-                  {
-                    "fieldName": "property_name",
-                    "displayName": "Property"
-                  },
-                  {
-                    "fieldName": "bill_number",
-                    "displayName": "Bill"
-                  },
-                  {
-                    "fieldName": "due_date",
-                    "displayName": "Due Date"
-                  },
-                  {
-                    "fieldName": "payment_status",
-                    "displayName": "Status"
-                  },
-                  {
-                    "fieldName": "total_amount",
-                    "displayName": "Amount",
-                    "format": {
-                      "type": "number-currency",
-                      "currencyCode": "USD",
-                      "abbreviation": "compact",
-                      "decimalPlaces": {
-                        "type": "max",
-                        "places": 1
-                      }
-                    }
-                  },
-                  {
-                    "fieldName": "balance_amount",
-                    "displayName": "Balance",
-                    "format": {
-                      "type": "number-currency",
-                      "currencyCode": "USD",
-                      "abbreviation": "compact",
-                      "decimalPlaces": {
-                        "type": "max",
-                        "places": 1
-                      }
+                  "displayName": "Outstanding Balance by Supplier",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
                     }
                   }
-                ]
+                },
+                "y": {
+                  "fieldName": "supplier",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "x-reversed"
+                    }
+                  },
+                  "displayName": "Supplier"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Outstanding Balance by Supplier"
               }
             }
           },
           "position": {
             "x": 0,
             "y": 10,
-            "width": 12,
-            "height": 8
+            "width": 6,
+            "height": 7
+          }
+        },
+        {
+          "widget": {
+            "name": "open-state",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "bills",
+                  "fields": [
+                    {
+                      "name": "state_name",
+                      "expression": "`state_name`"
+                    },
+                    {
+                      "name": "sum(balance_amount)",
+                      "expression": "SUM(`balance_amount`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "sum(balance_amount)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Outstanding Balance by State",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                },
+                "y": {
+                  "fieldName": "state_name",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "x-reversed"
+                    }
+                  },
+                  "displayName": "State Name"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Outstanding Balance by State"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 10,
+            "width": 6,
+            "height": 7
           }
         }
       ]
