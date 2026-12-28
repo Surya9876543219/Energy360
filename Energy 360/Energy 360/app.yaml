@@ -32,4 +32,4 @@ env:
     value: ""
   # Paste the published Databricks dashboard link here to show it for everyone (page: Databricks).
   - name: ENERGY360_DATABRICKS_DASHBOARD_URL
-    value: ""
+    value: "https://dbc-990bdd63-77ac.cloud.databricks.com/dashboardsv3/01f202bdb73e1bcdb137bd32d6a8153a/published?o=7474646787392783"
