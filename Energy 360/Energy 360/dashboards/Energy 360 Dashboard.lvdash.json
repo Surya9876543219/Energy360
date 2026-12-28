@@ -70,7 +70,7 @@
             "x": 0,
             "y": 0,
             "width": 12,
-            "height": 1
+            "height": 2
           }
         },
         {
@@ -84,7 +84,7 @@
           },
           "position": {
             "x": 0,
-            "y": 1,
+            "y": 2,
             "width": 12,
             "height": 1
           }
@@ -127,13 +127,13 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Total Energy and Water Cost"
+                "title": "🔹 TOTAL ENERGY AND WATER COST"
               }
             }
           },
           "position": {
             "x": 0,
-            "y": 2,
+            "y": 3,
             "width": 4,
             "height": 3
           }
@@ -175,13 +175,13 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Energy Used (kBtu)"
+                "title": "🔹 ENERGY USED (KBTU)"
               }
             }
           },
           "position": {
             "x": 4,
-            "y": 2,
+            "y": 3,
             "width": 4,
             "height": 3
           }
@@ -223,13 +223,13 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Emissions (tCO2e)"
+                "title": "🔹 EMISSIONS (TCO2E)"
               }
             }
           },
           "position": {
             "x": 8,
-            "y": 2,
+            "y": 3,
             "width": 4,
             "height": 3
           }
@@ -297,13 +297,13 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Monthly Cost by Commodity"
+                "title": "🟦 MONTHLY COST BY COMMODITY"
               }
             }
           },
           "position": {
             "x": 0,
-            "y": 5,
+            "y": 6,
             "width": 12,
             "height": 6
           }
@@ -359,13 +359,18 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Monthly Emissions (tCO2e)"
+                "title": "🟧 MONTHLY EMISSIONS (TCO2E)"
+              },
+              "mark": {
+                "colors": [
+                  "#D55E00"
+                ]
               }
             }
           },
           "position": {
             "x": 0,
-            "y": 11,
+            "y": 12,
             "width": 6,
             "height": 6
           }
@@ -425,13 +430,18 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Cost by State"
+                "title": "🟩 COST BY STATE"
+              },
+              "mark": {
+                "colors": [
+                  "#009E73"
+                ]
               }
             }
           },
           "position": {
             "x": 6,
-            "y": 11,
+            "y": 12,
             "width": 6,
             "height": 6
           }
@@ -499,7 +509,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Budget vs Actual Cost by State"
+                "title": "🟪 BUDGET VS ACTUAL COST BY STATE"
               },
               "mark": {
                 "layout": "group"
@@ -508,7 +518,7 @@
           },
           "position": {
             "x": 0,
-            "y": 17,
+            "y": 18,
             "width": 12,
             "height": 6
           }
@@ -568,13 +578,18 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Cost by Supplier"
+                "title": "🟥 COST BY SUPPLIER"
+              },
+              "mark": {
+                "colors": [
+                  "#6929C4"
+                ]
               }
             }
           },
           "position": {
             "x": 0,
-            "y": 23,
+            "y": 24,
             "width": 8,
             "height": 7
           }
@@ -631,13 +646,18 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Cost by Property Type"
+                "title": "🟨 COST BY PROPERTY TYPE"
+              },
+              "mark": {
+                "colors": [
+                  "#E69F00"
+                ]
               }
             }
           },
           "position": {
             "x": 8,
-            "y": 23,
+            "y": 24,
             "width": 4,
             "height": 7
           }
@@ -663,7 +683,7 @@
             "x": 0,
             "y": 0,
             "width": 12,
-            "height": 1
+            "height": 2
           }
         },
         {
@@ -704,13 +724,13 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Total Billed"
+                "title": "🔹 TOTAL BILLED"
               }
             }
           },
           "position": {
             "x": 0,
-            "y": 1,
+            "y": 2,
             "width": 4,
             "height": 3
           }
@@ -753,13 +773,13 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Outstanding Balance"
+                "title": "🔹 OUTSTANDING BALANCE"
               }
             }
           },
           "position": {
             "x": 4,
-            "y": 1,
+            "y": 2,
             "width": 4,
             "height": 3
           }
@@ -802,13 +822,13 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Overdue"
+                "title": "🔹 OVERDUE"
               }
             }
           },
           "position": {
             "x": 8,
-            "y": 1,
+            "y": 2,
             "width": 4,
             "height": 3
           }
@@ -876,13 +896,13 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Billed Amount by Month"
+                "title": "🟦 BILLED AMOUNT BY MONTH"
               }
             }
           },
           "position": {
             "x": 0,
-            "y": 4,
+            "y": 5,
             "width": 8,
             "height": 6
           }
@@ -914,7 +934,7 @@
               "widgetType": "pie",
               "frame": {
                 "showTitle": true,
-                "title": "Billed by Payment Status"
+                "title": "🟧 BILLED BY PAYMENT STATUS"
               },
               "encodings": {
                 "angle": {
@@ -936,7 +956,7 @@
           },
           "position": {
             "x": 8,
-            "y": 4,
+            "y": 5,
             "width": 4,
             "height": 6
           }
@@ -996,13 +1016,18 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Outstanding Balance by Supplier"
+                "title": "🟩 OUTSTANDING BALANCE BY SUPPLIER"
+              },
+              "mark": {
+                "colors": [
+                  "#C0392B"
+                ]
               }
             }
           },
           "position": {
             "x": 0,
-            "y": 10,
+            "y": 11,
             "width": 6,
             "height": 7
           }
@@ -1062,13 +1087,18 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Outstanding Balance by State"
+                "title": "🟪 OUTSTANDING BALANCE BY STATE"
+              },
+              "mark": {
+                "colors": [
+                  "#0E7C86"
+                ]
               }
             }
           },
           "position": {
             "x": 6,
-            "y": 10,
+            "y": 11,
             "width": 6,
             "height": 7
           }
@@ -1363,5 +1393,39 @@
         }
       ]
     }
-  ]
+  ],
+  "uiSettings": {
+    "theme": {
+      "canvasBackgroundColor": {
+        "light": "#DCE5F0",
+        "dark": "#1F272D"
+      },
+      "widgetBackgroundColor": {
+        "light": "#FFFFFF",
+        "dark": "#11171C"
+      },
+      "widgetBorderColor": {
+        "light": "#8FA6C4",
+        "dark": "#3A4652"
+      },
+      "fontColor": {
+        "light": "#0A2F57",
+        "dark": "#E8ECF0"
+      },
+      "selectionColor": {
+        "light": "#2272B4",
+        "dark": "#8ACAFF"
+      },
+      "visualizationColors": [
+        "#0072B2",
+        "#E69F00",
+        "#009E73",
+        "#CC79A7",
+        "#D55E00",
+        "#56B4E9",
+        "#6929C4"
+      ],
+      "widgetHeaderAlignment": "LEFT"
+    }
+  }
 }
