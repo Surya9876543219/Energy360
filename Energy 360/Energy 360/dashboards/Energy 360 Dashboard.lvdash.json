@@ -75,22 +75,6 @@
         },
         {
           "widget": {
-            "name": "sub",
-            "multilineTextboxSpec": {
-              "lines": [
-                "Cost, consumption and emissions across all properties. Click a chart value to filter the page."
-              ]
-            }
-          },
-          "position": {
-            "x": 0,
-            "y": 2,
-            "width": 12,
-            "height": 1
-          }
-        },
-        {
-          "widget": {
             "name": "kpi-cost",
             "queries": [
               {
@@ -127,13 +111,13 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "🔹 TOTAL ENERGY AND WATER COST"
+                "title": "TOTAL ENERGY AND WATER COST"
               }
             }
           },
           "position": {
             "x": 0,
-            "y": 3,
+            "y": 2,
             "width": 4,
             "height": 3
           }
@@ -175,13 +159,13 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "🔹 ENERGY USED (KBTU)"
+                "title": "ENERGY USED (KBTU)"
               }
             }
           },
           "position": {
             "x": 4,
-            "y": 3,
+            "y": 2,
             "width": 4,
             "height": 3
           }
@@ -223,13 +207,13 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "🔹 EMISSIONS (TCO2E)"
+                "title": "EMISSIONS (TCO2E)"
               }
             }
           },
           "position": {
             "x": 8,
-            "y": 3,
+            "y": 2,
             "width": 4,
             "height": 3
           }
@@ -297,13 +281,13 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "🟦 MONTHLY COST BY COMMODITY"
+                "title": "MONTHLY COST BY COMMODITY"
               }
             }
           },
           "position": {
             "x": 0,
-            "y": 6,
+            "y": 5,
             "width": 12,
             "height": 6
           }
@@ -359,7 +343,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "🟧 MONTHLY EMISSIONS (TCO2E)"
+                "title": "MONTHLY EMISSIONS (TCO2E)"
               },
               "mark": {
                 "colors": [
@@ -370,7 +354,7 @@
           },
           "position": {
             "x": 0,
-            "y": 12,
+            "y": 11,
             "width": 6,
             "height": 6
           }
@@ -430,7 +414,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "🟩 COST BY STATE"
+                "title": "COST BY STATE"
               },
               "mark": {
                 "colors": [
@@ -441,7 +425,7 @@
           },
           "position": {
             "x": 6,
-            "y": 12,
+            "y": 11,
             "width": 6,
             "height": 6
           }
@@ -509,7 +493,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "🟪 BUDGET VS ACTUAL COST BY STATE"
+                "title": "BUDGET VS ACTUAL COST BY STATE"
               },
               "mark": {
                 "layout": "group"
@@ -518,7 +502,7 @@
           },
           "position": {
             "x": 0,
-            "y": 18,
+            "y": 17,
             "width": 12,
             "height": 6
           }
@@ -578,7 +562,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "🟥 COST BY SUPPLIER"
+                "title": "COST BY SUPPLIER"
               },
               "mark": {
                 "colors": [
@@ -589,7 +573,7 @@
           },
           "position": {
             "x": 0,
-            "y": 24,
+            "y": 23,
             "width": 8,
             "height": 7
           }
@@ -646,7 +630,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "🟨 COST BY PROPERTY TYPE"
+                "title": "COST BY PROPERTY TYPE"
               },
               "mark": {
                 "colors": [
@@ -657,7 +641,7 @@
           },
           "position": {
             "x": 8,
-            "y": 24,
+            "y": 23,
             "width": 4,
             "height": 7
           }
@@ -724,7 +708,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "🔹 TOTAL BILLED"
+                "title": "TOTAL BILLED"
               }
             }
           },
@@ -773,7 +757,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "🔹 OUTSTANDING BALANCE"
+                "title": "OUTSTANDING BALANCE"
               }
             }
           },
@@ -822,7 +806,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "🔹 OVERDUE"
+                "title": "OVERDUE"
               }
             }
           },
@@ -896,7 +880,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "🟦 BILLED AMOUNT BY MONTH"
+                "title": "BILLED AMOUNT BY MONTH"
               }
             }
           },
@@ -934,7 +918,7 @@
               "widgetType": "pie",
               "frame": {
                 "showTitle": true,
-                "title": "🟧 BILLED BY PAYMENT STATUS"
+                "title": "BILLED BY PAYMENT STATUS"
               },
               "encodings": {
                 "angle": {
@@ -1016,7 +1000,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "🟩 OUTSTANDING BALANCE BY SUPPLIER"
+                "title": "OUTSTANDING BALANCE BY SUPPLIER"
               },
               "mark": {
                 "colors": [
@@ -1087,7 +1071,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "🟪 OUTSTANDING BALANCE BY STATE"
+                "title": "OUTSTANDING BALANCE BY STATE"
               },
               "mark": {
                 "colors": [
