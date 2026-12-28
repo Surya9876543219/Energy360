@@ -1,4 +1,4 @@
--- Energy 360: move bills and linked records from suppliers without a logo to suppliers with a logo.
+-- Energy 360: move all data from suppliers without a logo to suppliers with a logo.
 -- This changes data. Run in the Databricks SQL editor, preview first (step 1).
 -- To undo, find the version before the run with DESCRIBE HISTORY <table>, then RESTORE TABLE <table> TO VERSION AS OF <n>.
 
@@ -41,7 +41,7 @@ CREATE OR REPLACE TEMP VIEW logo_map AS SELECT * FROM VALUES
   ('NYC Department of Environmental Protection', 'Jersey City Municipal Utilities Authority')
 AS m(old_name, new_name);
 
-CREATE OR REPLACE TEMP VIEW logo_ids AS
+CREATE OR REPLACE TABLE logo_ids AS
 SELECT o.vendor_id AS old_id, m.old_name, m.new_name, MIN(n.vendor_id) AS new_id
 FROM logo_map m
 JOIN dim_vendor o ON o.vendor_name = m.old_name
@@ -53,7 +53,7 @@ SELECT i.old_name, i.new_name, COUNT(b.energy_bill_id) AS bills
 FROM logo_ids i LEFT JOIN fact_energy_bill b ON b.vendor_id = i.old_id
 GROUP BY i.old_name, i.new_name ORDER BY bills DESC;
 
--- 2. Move bills and everything linked to them
+-- 2. Move every record, and supplier names inside descriptions
 MERGE INTO fact_energy_bill t USING logo_ids s ON t.vendor_id = s.old_id
 WHEN MATCHED THEN UPDATE SET t.vendor_id = s.new_id;
 
@@ -70,16 +70,16 @@ MERGE INTO fact_vendor_payment t USING logo_ids s ON t.vendor_id = s.old_id
 WHEN MATCHED THEN UPDATE SET t.vendor_id = s.new_id;
 
 MERGE INTO dim_utility_account t USING logo_ids s ON t.utility_vendor_id = s.old_id
-WHEN MATCHED THEN UPDATE SET t.utility_vendor_id = s.new_id;
+WHEN MATCHED THEN UPDATE SET t.utility_vendor_id = s.new_id, t.account_name = replace(t.account_name, s.old_name, s.new_name);
 
 MERGE INTO dim_rate_schedule t USING logo_ids s ON t.utility_vendor_id = s.old_id
-WHEN MATCHED THEN UPDATE SET t.utility_vendor_id = s.new_id;
+WHEN MATCHED THEN UPDATE SET t.utility_vendor_id = s.new_id, t.rate_name = replace(t.rate_name, s.old_name, s.new_name);
 
 MERGE INTO bridge_property_commodity_service t USING logo_ids s ON t.utility_vendor_id = s.old_id
 WHEN MATCHED THEN UPDATE SET t.utility_vendor_id = s.new_id;
 
 MERGE INTO dim_rate_class t USING logo_ids s ON t.utility_vendor_id = s.old_id
-WHEN MATCHED THEN UPDATE SET t.utility_vendor_id = s.new_id, t.rate_class_name = replace(t.rate_class_name, s.old_name, s.new_name);
+WHEN MATCHED THEN UPDATE SET t.utility_vendor_id = s.new_id, t.rate_class_name = replace(t.rate_class_name, s.old_name, s.new_name), t.description = replace(t.description, s.old_name, s.new_name);
 
 MERGE INTO dim_contract t USING logo_ids s ON t.supplier_vendor_id = s.old_id
 WHEN MATCHED THEN UPDATE SET t.supplier_vendor_id = s.new_id, t.contract_name = replace(t.contract_name, s.old_name, s.new_name);
@@ -91,3 +91,8 @@ WHEN MATCHED THEN UPDATE SET t.supplier_vendor_id = s.new_id;
 SELECT i.old_name, COUNT(*) AS bills_left
 FROM fact_energy_bill b JOIN logo_ids i ON b.vendor_id = i.old_id
 GROUP BY i.old_name;
+
+-- 4. Remove the old suppliers so they no longer appear in lists
+UPDATE dim_vendor SET parent_vendor_id = NULL WHERE parent_vendor_id IN (SELECT old_id FROM logo_ids);
+DELETE FROM dim_vendor WHERE vendor_id IN (SELECT old_id FROM logo_ids);
+DROP TABLE logo_ids;
