@@ -62,7 +62,7 @@
             "name": "title",
             "multilineTextboxSpec": {
               "lines": [
-                "# Energy 360: Portfolio Overview"
+                "### Energy 360: Portfolio Overview"
               ]
             }
           },
@@ -70,7 +70,7 @@
             "x": 0,
             "y": 0,
             "width": 12,
-            "height": 2
+            "height": 1
           }
         },
         {
@@ -117,7 +117,7 @@
           },
           "position": {
             "x": 0,
-            "y": 2,
+            "y": 1,
             "width": 4,
             "height": 3
           }
@@ -165,7 +165,7 @@
           },
           "position": {
             "x": 4,
-            "y": 2,
+            "y": 1,
             "width": 4,
             "height": 3
           }
@@ -213,7 +213,7 @@
           },
           "position": {
             "x": 8,
-            "y": 2,
+            "y": 1,
             "width": 4,
             "height": 3
           }
@@ -287,7 +287,7 @@
           },
           "position": {
             "x": 0,
-            "y": 5,
+            "y": 4,
             "width": 12,
             "height": 6
           }
@@ -354,7 +354,7 @@
           },
           "position": {
             "x": 0,
-            "y": 11,
+            "y": 10,
             "width": 6,
             "height": 6
           }
@@ -425,7 +425,7 @@
           },
           "position": {
             "x": 6,
-            "y": 11,
+            "y": 10,
             "width": 6,
             "height": 6
           }
@@ -502,7 +502,7 @@
           },
           "position": {
             "x": 0,
-            "y": 17,
+            "y": 16,
             "width": 12,
             "height": 6
           }
@@ -573,7 +573,7 @@
           },
           "position": {
             "x": 0,
-            "y": 23,
+            "y": 22,
             "width": 8,
             "height": 7
           }
@@ -641,7 +641,7 @@
           },
           "position": {
             "x": 8,
-            "y": 23,
+            "y": 22,
             "width": 4,
             "height": 7
           }
@@ -659,7 +659,7 @@
             "name": "btitle",
             "multilineTextboxSpec": {
               "lines": [
-                "# Bills and Payments"
+                "### Bills and Payments"
               ]
             }
           },
@@ -667,7 +667,7 @@
             "x": 0,
             "y": 0,
             "width": 12,
-            "height": 2
+            "height": 1
           }
         },
         {
@@ -714,7 +714,7 @@
           },
           "position": {
             "x": 0,
-            "y": 2,
+            "y": 1,
             "width": 4,
             "height": 3
           }
@@ -763,7 +763,7 @@
           },
           "position": {
             "x": 4,
-            "y": 2,
+            "y": 1,
             "width": 4,
             "height": 3
           }
@@ -812,7 +812,7 @@
           },
           "position": {
             "x": 8,
-            "y": 2,
+            "y": 1,
             "width": 4,
             "height": 3
           }
@@ -886,7 +886,7 @@
           },
           "position": {
             "x": 0,
-            "y": 5,
+            "y": 4,
             "width": 8,
             "height": 6
           }
@@ -940,7 +940,7 @@
           },
           "position": {
             "x": 8,
-            "y": 5,
+            "y": 4,
             "width": 4,
             "height": 6
           }
@@ -1011,7 +1011,7 @@
           },
           "position": {
             "x": 0,
-            "y": 11,
+            "y": 10,
             "width": 6,
             "height": 7
           }
@@ -1082,7 +1082,7 @@
           },
           "position": {
             "x": 6,
-            "y": 11,
+            "y": 10,
             "width": 6,
             "height": 7
           }
