@@ -62,7 +62,7 @@
             "name": "title",
             "multilineTextboxSpec": {
               "lines": [
-                "### Energy 360: Portfolio Overview"
+                "### **Energy 360: Portfolio Overview**"
               ]
             }
           },
@@ -659,7 +659,7 @@
             "name": "btitle",
             "multilineTextboxSpec": {
               "lines": [
-                "### Bills and Payments"
+                "### **Bills and Payments**"
               ]
             }
           },
