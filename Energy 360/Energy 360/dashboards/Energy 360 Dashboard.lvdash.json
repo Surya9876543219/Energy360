@@ -111,7 +111,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "TOTAL ENERGY AND WATER COST"
+                "title": "𝗧𝗼𝘁𝗮𝗹 𝗘𝗻𝗲𝗿𝗴𝘆 𝗮𝗻𝗱 𝗪𝗮𝘁𝗲𝗿 𝗖𝗼𝘀𝘁"
               }
             }
           },
@@ -159,7 +159,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "ENERGY USED (KBTU)"
+                "title": "𝗘𝗻𝗲𝗿𝗴𝘆 𝗨𝘀𝗲𝗱 (𝗸𝗕𝘁𝘂)"
               }
             }
           },
@@ -207,7 +207,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "EMISSIONS (TCO2E)"
+                "title": "𝗘𝗺𝗶𝘀𝘀𝗶𝗼𝗻𝘀 (𝘁𝗖𝗢𝟮𝗲)"
               }
             }
           },
@@ -281,7 +281,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "MONTHLY COST BY COMMODITY"
+                "title": "𝗠𝗼𝗻𝘁𝗵𝗹𝘆 𝗖𝗼𝘀𝘁 𝗯𝘆 𝗖𝗼𝗺𝗺𝗼𝗱𝗶𝘁𝘆"
               }
             }
           },
@@ -343,7 +343,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "MONTHLY EMISSIONS (TCO2E)"
+                "title": "𝗠𝗼𝗻𝘁𝗵𝗹𝘆 𝗘𝗺𝗶𝘀𝘀𝗶𝗼𝗻𝘀 (𝘁𝗖𝗢𝟮𝗲)"
               },
               "mark": {
                 "colors": [
@@ -414,7 +414,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "COST BY STATE"
+                "title": "𝗖𝗼𝘀𝘁 𝗯𝘆 𝗦𝘁𝗮𝘁𝗲"
               },
               "mark": {
                 "colors": [
@@ -493,7 +493,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "BUDGET VS ACTUAL COST BY STATE"
+                "title": "𝗕𝘂𝗱𝗴𝗲𝘁 𝘃𝘀 𝗔𝗰𝘁𝘂𝗮𝗹 𝗖𝗼𝘀𝘁 𝗯𝘆 𝗦𝘁𝗮𝘁𝗲"
               },
               "mark": {
                 "layout": "group"
@@ -562,7 +562,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "COST BY SUPPLIER"
+                "title": "𝗖𝗼𝘀𝘁 𝗯𝘆 𝗦𝘂𝗽𝗽𝗹𝗶𝗲𝗿"
               },
               "mark": {
                 "colors": [
@@ -630,7 +630,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "COST BY PROPERTY TYPE"
+                "title": "𝗖𝗼𝘀𝘁 𝗯𝘆 𝗣𝗿𝗼𝗽𝗲𝗿𝘁𝘆 𝗧𝘆𝗽𝗲"
               },
               "mark": {
                 "colors": [
@@ -708,7 +708,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "TOTAL BILLED"
+                "title": "𝗧𝗼𝘁𝗮𝗹 𝗕𝗶𝗹𝗹𝗲𝗱"
               }
             }
           },
@@ -757,7 +757,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "OUTSTANDING BALANCE"
+                "title": "𝗢𝘂𝘁𝘀𝘁𝗮𝗻𝗱𝗶𝗻𝗴 𝗕𝗮𝗹𝗮𝗻𝗰𝗲"
               }
             }
           },
@@ -806,7 +806,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "OVERDUE"
+                "title": "𝗢𝘃𝗲𝗿𝗱𝘂𝗲"
               }
             }
           },
@@ -880,7 +880,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "BILLED AMOUNT BY MONTH"
+                "title": "𝗕𝗶𝗹𝗹𝗲𝗱 𝗔𝗺𝗼𝘂𝗻𝘁 𝗯𝘆 𝗠𝗼𝗻𝘁𝗵"
               }
             }
           },
@@ -918,7 +918,7 @@
               "widgetType": "pie",
               "frame": {
                 "showTitle": true,
-                "title": "BILLED BY PAYMENT STATUS"
+                "title": "𝗕𝗶𝗹𝗹𝗲𝗱 𝗯𝘆 𝗣𝗮𝘆𝗺𝗲𝗻𝘁 𝗦𝘁𝗮𝘁𝘂𝘀"
               },
               "encodings": {
                 "angle": {
@@ -1000,7 +1000,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "OUTSTANDING BALANCE BY SUPPLIER"
+                "title": "𝗢𝘂𝘁𝘀𝘁𝗮𝗻𝗱𝗶𝗻𝗴 𝗕𝗮𝗹𝗮𝗻𝗰𝗲 𝗯𝘆 𝗦𝘂𝗽𝗽𝗹𝗶𝗲𝗿"
               },
               "mark": {
                 "colors": [
@@ -1071,7 +1071,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "OUTSTANDING BALANCE BY STATE"
+                "title": "𝗢𝘂𝘁𝘀𝘁𝗮𝗻𝗱𝗶𝗻𝗴 𝗕𝗮𝗹𝗮𝗻𝗰𝗲 𝗯𝘆 𝗦𝘁𝗮𝘁𝗲"
               },
               "mark": {
                 "colors": [
