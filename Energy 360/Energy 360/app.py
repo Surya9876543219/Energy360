@@ -3468,7 +3468,7 @@ def filters():
             "Energy Cost & Trading",
         ]),
         ("INSIGHTS", ["Benchmarking", "Geographical Analysis", "Reports & Insights"]),
-        ("POWER BI", ["Dashboard"]),
+        ("DASHBOARDS", ["Power BI", "Databricks"]),
     ]
     if "active_energy_page" not in st.session_state:
         st.session_state["active_energy_page"] = "Executive Dashboard"
@@ -3486,9 +3486,9 @@ def filters():
                 icon = {
                     "Executive Dashboard":"◉", "Energy Generation":"▥",
                     "Transmission & Distribution":"⚡", "Energy Consumption":"♧",
-                    "Property Energy Management":"⌂", "Energy Compliance":"▣", "Budgets / Savings":"▤", "Contract Portfolio":"▤", "Service Confirmations":"✔", "Benchmarking":"≋", "Bill Import":"⇪", "Dashboard":"▦", "Asset Management":"⚙", "Forecasting & Analytics":"⌁",
+                    "Property Energy Management":"⌂", "Energy Compliance":"▣", "Budgets / Savings":"▤", "Contract Portfolio":"▤", "Service Confirmations":"✔", "Benchmarking":"≋", "Bill Import":"⇪", "Power BI":"▦", "Databricks":"▦", "Asset Management":"⚙", "Forecasting & Analytics":"⌁",
                     "Sustainability":"❧", "Energy Cost & Trading":"▤",
-                    "Geographical Analysis":"⌖", "Reports & Insights":"▣", "Dashboard":"▦",
+                    "Geographical Analysis":"⌖", "Reports & Insights":"▣",
                 }.get(page_name, "•")
                 st.button(
                     f"{icon}   {page_name}",
@@ -3689,8 +3689,8 @@ _HERO_ICONS = {
     "Energy Compliance": '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6l-8-3z"/><path d="m9 12 2 2 4-4"/>',
     "Budgets / Savings": '<circle cx="12" cy="12" r="9"/><path d="M14.5 9.2c-.4-.8-1.300-1.200-2.500-1.200-1.500 0-2.500.7-2.500 1.800 0 2.400 5 1.200 5 3.600 0 1.100-1.100 1.800-2.500 1.800-1.200 0-2.100-.4-2.500-1.200M12 6.500v1.500M12 16v1.500"/>',
     "Contract Portfolio": '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h6"/>',
-    "Dashboard": '<rect x="4" y="12" width="4" height="8" rx="1"/><rect x="10" y="7" width="4" height="13" rx="1"/><rect x="16" y="3" width="4" height="17" rx="1"/>',
-    "Dashboard": '<rect x="4" y="12" width="4" height="8" rx="1"/><rect x="10" y="7" width="4" height="13" rx="1"/><rect x="16" y="3" width="4" height="17" rx="1"/>',
+    "Power BI": '<rect x="4" y="12" width="4" height="8" rx="1"/><rect x="10" y="7" width="4" height="13" rx="1"/><rect x="16" y="3" width="4" height="17" rx="1"/>',
+    "Databricks": '<rect x="4" y="12" width="4" height="8" rx="1"/><rect x="10" y="7" width="4" height="13" rx="1"/><rect x="16" y="3" width="4" height="17" rx="1"/>',
     "Benchmarking": '<path d="M5 20V10M12 20V4M19 20v-7"/><path d="M3 20h18"/>',
     "Service Confirmations": '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/>',
     "Bill Import": '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',
@@ -3729,11 +3729,11 @@ def render_hero(page):
         "Energy Compliance": "Track property energy, water and emissions performance against applicable building benchmarking and performance requirements.",
         "Budgets / Savings": "Compare approved property energy budgets with actual costs and monitor planned and realized savings initiatives.",
         "Contract Portfolio": "Complete contract register across all properties and meters, with duration and expiry monitoring.",
-        "Dashboard": "Interactive Energy 360 dashboard.",
+        "Power BI": "Interactive Energy 360 Power BI report.",
+        "Databricks": "Energy 360 Databricks dashboard.",
         "Benchmarking": "Compare properties on energy, cost and emissions per square foot, against the portfolio median and last year.",
         "Service Confirmations": "Which properties have confirmed your services, which are pending, and which have not been approached.",
         "Bill Import": "Pick a Databricks folder and every bill PDF in it is filed under its property, account, meter and commodity.",
-        "Dashboard": "Your Energy 360 dashboard, embedded in the app.",
         "Asset Management": "Monitor energy assets, operational health, performance and maintenance indicators.",
         "Forecasting & Analytics": "Explore energy trends, historical performance and analytical insights for better planning.",
         "Sustainability": "Track carbon emissions, clean energy contribution and sustainability performance.",
@@ -5868,7 +5868,7 @@ def _powerbi_embed_url(text):
 
 
 def render_powerbi_report():
-    page_heading("Dashboard", "Interactive Energy 360 dashboard.")
+    page_heading("Power BI", "Interactive Energy 360 Power BI report.")
     pasted = _powerbi_embed_url(st.session_state.get("powerbi_embed_input", ""))
     embed = POWERBI_EMBED_URL or pasted
     if embed:
@@ -5886,6 +5886,33 @@ def render_powerbi_report():
                  "Paste the link it gives you (or the whole iframe code) below.")
         st.text_input("Power BI embed link", key="powerbi_embed_input")
         st.link_button("Open report in Power BI instead", POWERBI_REPORT_URL)
+
+
+def _databricks_embed_url(text):
+    """Turn a dashboard link or <iframe ...> snippet into its embed URL; '' if it is not a Databricks dashboard."""
+    text = (text or "").strip()
+    m = re.search(r'src="([^"]+)"', text)
+    url = html.unescape(m.group(1) if m else text).strip()
+    m = re.match(r"^https://([A-Za-z0-9.-]+\.(?:databricks\.com|azuredatabricks\.net))/(?:embed/|sql/)?"
+                 r"dashboardsv3/([A-Za-z0-9]+)[^?#]*(\?[^#]*)?", url)
+    if not m:
+        return ""
+    return f"https://{m.group(1)}/embed/dashboardsv3/{m.group(2)}{m.group(3) or ''}"
+
+
+def render_databricks_dashboard():
+    page_heading("Databricks", "Energy 360 Databricks dashboard.")
+    configured = _databricks_embed_url(os.getenv("ENERGY360_DATABRICKS_DASHBOARD_URL"))
+    embed = configured or _databricks_embed_url(st.session_state.get("databricks_dashboard_input", ""))
+    if embed:
+        st.components.v1.iframe(embed, height=780, scrolling=True)
+        st.link_button("Open in Databricks", embed.replace("/embed/", "/"))
+        return
+    with st.container(border=True):
+        st.markdown("### Show the dashboard here")
+        st.text_input("Databricks dashboard link", key="databricks_dashboard_input")
+        if st.session_state.get("databricks_dashboard_input"):
+            st.error("That is not a Databricks dashboard link.")
 
 
 def render_bill_import():
@@ -7119,7 +7146,8 @@ AI_PAGE_MAP = {
     "Benchmarking": "Benchmarking",
     "Service Confirmations": "Service Confirmations",
     "Bill Import": "Bill Import",
-    "Dashboard": "Dashboard",
+    "Power BI": "Power BI",
+    "Databricks": "Databricks",
     "Energy Generation": "Energy Generation",
     "Transmission & Distribution": "Transmission & Distribution",
     "Energy Consumption": "Energy Consumption",
@@ -7618,8 +7646,8 @@ try:
     elif page=="Benchmarking": render_benchmarking()
     elif page=="Service Confirmations": render_service_confirmations()
     elif page=="Bill Import": render_bill_import()
-    elif page=="Dashboard": render_powerbi_report()
-    elif page=="Dashboard": render_powerbi()
+    elif page=="Power BI": render_powerbi_report()
+    elif page=="Databricks": render_databricks_dashboard()
     elif page=="Asset Management": render_assets(start_d,end_d,state)
     elif page=="Forecasting & Analytics": render_forecasting(start_d,end_d,state)
     elif page=="Sustainability": render_sustainability(start_d,end_d,state)

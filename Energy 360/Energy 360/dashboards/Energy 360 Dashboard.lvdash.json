@@ -1,0 +1,1243 @@
+{
+  "datasets": [
+    {
+      "name": "usage",
+      "displayName": "Energy usage",
+      "queryLines": [
+        "SELECT CAST(date_trunc('MONTH', u.period_start_date) AS DATE) AS month, year(u.period_start_date) AS year,\n",
+        "  p.property_name, p.property_type, p.city, p.state_name, p.latitude, p.longitude,\n",
+        "  c.commodity_name, coalesce(v.vendor_name, 'Not assigned') AS supplier,\n",
+        "  u.cost_amount AS cost,\n",
+        "  CASE WHEN lower(c.commodity_name) NOT LIKE '%water%' THEN u.usage_quantity * c.energy_conversion_kbtu END AS energy_kbtu,\n",
+        "  u.emissions_kg_co2e / 1000.0 AS emissions_t\n",
+        "FROM energy.energy.fact_property_energy_usage u\n",
+        "JOIN energy.energy.dim_property p ON u.property_id = p.property_id\n",
+        "JOIN energy.energy.dim_commodity c ON u.commodity_id = c.commodity_id\n",
+        "LEFT JOIN energy.energy.dim_vendor v ON u.vendor_id = v.vendor_id\n"
+      ]
+    },
+    {
+      "name": "budget",
+      "displayName": "Budget vs actual",
+      "queryLines": [
+        "WITH actual AS (\n",
+        "  SELECT property_id, year(period_start_date) AS year, sum(cost_amount) AS actual\n",
+        "  FROM energy.energy.fact_property_energy_usage GROUP BY property_id, year(period_start_date)),\n",
+        "budget AS (\n",
+        "  SELECT property_id, fiscal_year AS year, sum(budget_amount) AS budget\n",
+        "  FROM energy.energy.fact_property_energy_budget GROUP BY property_id, fiscal_year)\n",
+        "SELECT p.property_name, p.state_name, b.year, b.budget, coalesce(a.actual, 0) AS actual,\n",
+        "  coalesce(a.actual, 0) / nullif(b.budget, 0) AS used_pct\n",
+        "FROM budget b\n",
+        "JOIN energy.energy.dim_property p ON b.property_id = p.property_id\n",
+        "LEFT JOIN actual a ON a.property_id = b.property_id AND a.year = b.year\n",
+        "WHERE b.year <= year(current_date())\n"
+      ]
+    },
+    {
+      "name": "bills",
+      "displayName": "Bills",
+      "queryLines": [
+        "SELECT CAST(date_trunc('MONTH', b.bill_period_start) AS DATE) AS month, year(b.bill_period_start) AS year,\n",
+        "  p.property_name, p.state_name, coalesce(v.vendor_name, 'Not assigned') AS supplier,\n",
+        "  b.bill_number, b.due_date, coalesce(b.payment_status, 'Unknown') AS payment_status,\n",
+        "  b.total_amount, b.balance_amount,\n",
+        "  CASE WHEN b.balance_amount > 0 AND b.due_date < current_date() THEN b.balance_amount ELSE 0 END AS overdue_amount\n",
+        "FROM energy.energy.fact_energy_bill b\n",
+        "JOIN energy.energy.dim_property p ON b.property_id = p.property_id\n",
+        "LEFT JOIN energy.energy.dim_vendor v ON b.vendor_id = v.vendor_id\n"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "overview",
+      "displayName": "Overview",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "title",
+            "multilineTextboxSpec": {
+              "lines": [
+                "# Energy 360: Portfolio Overview"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "sub",
+            "multilineTextboxSpec": {
+              "lines": [
+                "Cost, consumption and emissions across all properties. Click a chart value to filter the page."
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 1,
+            "width": 12,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi-cost",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "usage",
+                  "fields": [
+                    {
+                      "name": "sum(cost)",
+                      "expression": "SUM(`cost`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(cost)",
+                  "displayName": "Total Energy and Water Cost",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Total Energy and Water Cost"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 4,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi-kbtu",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "usage",
+                  "fields": [
+                    {
+                      "name": "sum(energy_kbtu)",
+                      "expression": "SUM(`energy_kbtu`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(energy_kbtu)",
+                  "displayName": "Energy Used (kBtu)",
+                  "format": {
+                    "type": "number",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Energy Used (kBtu)"
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 2,
+            "width": 4,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi-emis",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "usage",
+                  "fields": [
+                    {
+                      "name": "sum(emissions_t)",
+                      "expression": "SUM(`emissions_t`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(emissions_t)",
+                  "displayName": "Emissions (tCO2e)",
+                  "format": {
+                    "type": "number",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Emissions (tCO2e)"
+              }
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 2,
+            "width": 4,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "cost-month",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "usage",
+                  "fields": [
+                    {
+                      "name": "month",
+                      "expression": "`month`"
+                    },
+                    {
+                      "name": "sum(cost)",
+                      "expression": "SUM(`cost`)"
+                    },
+                    {
+                      "name": "commodity_name",
+                      "expression": "`commodity_name`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "month",
+                  "scale": {
+                    "type": "temporal"
+                  },
+                  "displayName": "Month"
+                },
+                "y": {
+                  "fieldName": "sum(cost)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Monthly Cost by Commodity",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                },
+                "color": {
+                  "fieldName": "commodity_name",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Commodity Name"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Monthly Cost by Commodity"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 5,
+            "width": 12,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "emis-month",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "usage",
+                  "fields": [
+                    {
+                      "name": "month",
+                      "expression": "`month`"
+                    },
+                    {
+                      "name": "sum(emissions_t)",
+                      "expression": "SUM(`emissions_t`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "month",
+                  "scale": {
+                    "type": "temporal"
+                  },
+                  "displayName": "Month"
+                },
+                "y": {
+                  "fieldName": "sum(emissions_t)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Monthly Emissions (tCO2e)",
+                  "format": {
+                    "type": "number",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Monthly Emissions (tCO2e)"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 11,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "cost-state",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "usage",
+                  "fields": [
+                    {
+                      "name": "state_name",
+                      "expression": "`state_name`"
+                    },
+                    {
+                      "name": "sum(cost)",
+                      "expression": "SUM(`cost`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "sum(cost)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Cost by State",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                },
+                "y": {
+                  "fieldName": "state_name",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "x-reversed"
+                    }
+                  },
+                  "displayName": "State Name"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Cost by State"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 11,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "property-budget",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "budget",
+                  "fields": [
+                    {
+                      "name": "property_name",
+                      "expression": "`property_name`"
+                    },
+                    {
+                      "name": "state_name",
+                      "expression": "`state_name`"
+                    },
+                    {
+                      "name": "year",
+                      "expression": "`year`"
+                    },
+                    {
+                      "name": "budget",
+                      "expression": "`budget`"
+                    },
+                    {
+                      "name": "actual",
+                      "expression": "`actual`"
+                    },
+                    {
+                      "name": "used_pct",
+                      "expression": "`used_pct`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "frame": {
+                "showTitle": true,
+                "title": "Budget Used by Property"
+              },
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "property_name",
+                    "displayName": "Property"
+                  },
+                  {
+                    "fieldName": "state_name",
+                    "displayName": "State"
+                  },
+                  {
+                    "fieldName": "year",
+                    "displayName": "Year"
+                  },
+                  {
+                    "fieldName": "budget",
+                    "displayName": "Budget",
+                    "format": {
+                      "type": "number-currency",
+                      "currencyCode": "USD",
+                      "abbreviation": "compact",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 1
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "actual",
+                    "displayName": "Actual",
+                    "format": {
+                      "type": "number-currency",
+                      "currencyCode": "USD",
+                      "abbreviation": "compact",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 1
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "used_pct",
+                    "displayName": "Budget Used",
+                    "format": {
+                      "type": "number-percent",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 1
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 17,
+            "width": 12,
+            "height": 7
+          }
+        }
+      ]
+    },
+    {
+      "name": "bills",
+      "displayName": "Bills",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "btitle",
+            "multilineTextboxSpec": {
+              "lines": [
+                "# Bills and Payments"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi-billed",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "bills",
+                  "fields": [
+                    {
+                      "name": "sum(total_amount)",
+                      "expression": "SUM(`total_amount`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(total_amount)",
+                  "displayName": "Total Billed",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Total Billed"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 1,
+            "width": 4,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi-open",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "bills",
+                  "fields": [
+                    {
+                      "name": "sum(balance_amount)",
+                      "expression": "SUM(`balance_amount`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(balance_amount)",
+                  "displayName": "Outstanding Balance",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Outstanding Balance"
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 1,
+            "width": 4,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi-over",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "bills",
+                  "fields": [
+                    {
+                      "name": "sum(overdue_amount)",
+                      "expression": "SUM(`overdue_amount`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(overdue_amount)",
+                  "displayName": "Overdue",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Overdue"
+              }
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 1,
+            "width": 4,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "billed-month",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "bills",
+                  "fields": [
+                    {
+                      "name": "month",
+                      "expression": "`month`"
+                    },
+                    {
+                      "name": "sum(total_amount)",
+                      "expression": "SUM(`total_amount`)"
+                    },
+                    {
+                      "name": "payment_status",
+                      "expression": "`payment_status`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "month",
+                  "scale": {
+                    "type": "temporal"
+                  },
+                  "displayName": "Month"
+                },
+                "y": {
+                  "fieldName": "sum(total_amount)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Billed Amount by Month",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                },
+                "color": {
+                  "fieldName": "payment_status",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Payment Status"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Billed Amount by Month"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 4,
+            "width": 8,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "status-pie",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "bills",
+                  "fields": [
+                    {
+                      "name": "payment_status",
+                      "expression": "`payment_status`"
+                    },
+                    {
+                      "name": "sum(total_amount)",
+                      "expression": "SUM(`total_amount`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "pie",
+              "frame": {
+                "showTitle": true,
+                "title": "Billed by Payment Status"
+              },
+              "encodings": {
+                "angle": {
+                  "fieldName": "sum(total_amount)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Billed"
+                },
+                "color": {
+                  "fieldName": "payment_status",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Status"
+                }
+              }
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 4,
+            "width": 4,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "bill-list",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "bills",
+                  "fields": [
+                    {
+                      "name": "supplier",
+                      "expression": "`supplier`"
+                    },
+                    {
+                      "name": "property_name",
+                      "expression": "`property_name`"
+                    },
+                    {
+                      "name": "bill_number",
+                      "expression": "`bill_number`"
+                    },
+                    {
+                      "name": "due_date",
+                      "expression": "`due_date`"
+                    },
+                    {
+                      "name": "payment_status",
+                      "expression": "`payment_status`"
+                    },
+                    {
+                      "name": "total_amount",
+                      "expression": "`total_amount`"
+                    },
+                    {
+                      "name": "balance_amount",
+                      "expression": "`balance_amount`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "frame": {
+                "showTitle": true,
+                "title": "Bill Detail"
+              },
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "supplier",
+                    "displayName": "Supplier"
+                  },
+                  {
+                    "fieldName": "property_name",
+                    "displayName": "Property"
+                  },
+                  {
+                    "fieldName": "bill_number",
+                    "displayName": "Bill"
+                  },
+                  {
+                    "fieldName": "due_date",
+                    "displayName": "Due Date"
+                  },
+                  {
+                    "fieldName": "payment_status",
+                    "displayName": "Status"
+                  },
+                  {
+                    "fieldName": "total_amount",
+                    "displayName": "Amount",
+                    "format": {
+                      "type": "number-currency",
+                      "currencyCode": "USD",
+                      "abbreviation": "compact",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 1
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "balance_amount",
+                    "displayName": "Balance",
+                    "format": {
+                      "type": "number-currency",
+                      "currencyCode": "USD",
+                      "abbreviation": "compact",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 1
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 10,
+            "width": 12,
+            "height": 8
+          }
+        }
+      ]
+    },
+    {
+      "name": "filters",
+      "displayName": "Filters",
+      "pageType": "PAGE_TYPE_GLOBAL_FILTERS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "f-year",
+            "queries": [
+              {
+                "name": "f-year-usage",
+                "query": {
+                  "datasetName": "usage",
+                  "fields": [
+                    {
+                      "name": "year",
+                      "expression": "`year`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "f-year-budget",
+                "query": {
+                  "datasetName": "budget",
+                  "fields": [
+                    {
+                      "name": "year",
+                      "expression": "`year`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "f-year-bills",
+                "query": {
+                  "datasetName": "bills",
+                  "fields": [
+                    {
+                      "name": "year",
+                      "expression": "`year`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "frame": {
+                "showTitle": true,
+                "title": "Year"
+              },
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "year",
+                    "queryName": "f-year-usage",
+                    "displayName": "Year"
+                  },
+                  {
+                    "fieldName": "year",
+                    "queryName": "f-year-budget",
+                    "displayName": "Year"
+                  },
+                  {
+                    "fieldName": "year",
+                    "queryName": "f-year-bills",
+                    "displayName": "Year"
+                  }
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 3,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "f-state",
+            "queries": [
+              {
+                "name": "f-state-usage",
+                "query": {
+                  "datasetName": "usage",
+                  "fields": [
+                    {
+                      "name": "state_name",
+                      "expression": "`state_name`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "f-state-budget",
+                "query": {
+                  "datasetName": "budget",
+                  "fields": [
+                    {
+                      "name": "state_name",
+                      "expression": "`state_name`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "f-state-bills",
+                "query": {
+                  "datasetName": "bills",
+                  "fields": [
+                    {
+                      "name": "state_name",
+                      "expression": "`state_name`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "frame": {
+                "showTitle": true,
+                "title": "State"
+              },
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "state_name",
+                    "queryName": "f-state-usage",
+                    "displayName": "State"
+                  },
+                  {
+                    "fieldName": "state_name",
+                    "queryName": "f-state-budget",
+                    "displayName": "State"
+                  },
+                  {
+                    "fieldName": "state_name",
+                    "queryName": "f-state-bills",
+                    "displayName": "State"
+                  }
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 0,
+            "width": 3,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "f-prop",
+            "queries": [
+              {
+                "name": "f-prop-usage",
+                "query": {
+                  "datasetName": "usage",
+                  "fields": [
+                    {
+                      "name": "property_name",
+                      "expression": "`property_name`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "f-prop-budget",
+                "query": {
+                  "datasetName": "budget",
+                  "fields": [
+                    {
+                      "name": "property_name",
+                      "expression": "`property_name`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "f-prop-bills",
+                "query": {
+                  "datasetName": "bills",
+                  "fields": [
+                    {
+                      "name": "property_name",
+                      "expression": "`property_name`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "frame": {
+                "showTitle": true,
+                "title": "Property"
+              },
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "property_name",
+                    "queryName": "f-prop-usage",
+                    "displayName": "Property"
+                  },
+                  {
+                    "fieldName": "property_name",
+                    "queryName": "f-prop-budget",
+                    "displayName": "Property"
+                  },
+                  {
+                    "fieldName": "property_name",
+                    "queryName": "f-prop-bills",
+                    "displayName": "Property"
+                  }
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 0,
+            "width": 3,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "f-com",
+            "queries": [
+              {
+                "name": "f-com-usage",
+                "query": {
+                  "datasetName": "usage",
+                  "fields": [
+                    {
+                      "name": "commodity_name",
+                      "expression": "`commodity_name`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "frame": {
+                "showTitle": true,
+                "title": "Commodity"
+              },
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "commodity_name",
+                    "queryName": "f-com-usage",
+                    "displayName": "Commodity"
+                  }
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 9,
+            "y": 0,
+            "width": 3,
+            "height": 2
+          }
+        }
+      ]
+    }
+  ]
+}
